@@ -1,0 +1,144 @@
+// link.prisma: linked households: this household's signing key, its links to other households and the invitations
+// that make them, and the nonces of requests linked households have signed, kept to refuse a replay.
+
+// See docs/decisions/934-stretch-scope.md.
+
+/// This household's Ed25519 key pair for links, made on first use and never replaced: a linked household checks every
+/// request against the public half it was given.
+model LinkKey {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  /// Always true: one pair, for the one household.
+  singleton           Boolean  @unique @default(true)
+  /// The public key, raw (32 bytes), base64url.
+  publicKey           String   @map("public_key") @db.VarChar(64)
+  /// The private key, PKCS #8, base64url, encrypted with crypto.ts under `link-key`: it never leaves.
+  privateKeyEncrypted String   @map("private_key_encrypted")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("link_key")
+}
+
+/// A nonce a linked household's signed request carried, kept ten minutes: a request seen again in that time is a
+/// replay, and one older is refused by its timestamp.
+model LinkNonce {
+  /// The link the request came on. Cascade: a link's nonces go with it.
+  linkId String   @map("link_id") @db.Uuid
+  link   Link     @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  nonce  String   @db.VarChar(64)
+  seenAt DateTime @default(now()) @map("seen_at") @db.Timestamptz(3)
+
+  @@id([linkId, nonce])
+  @@index([seenAt])
+  @@map("link_nonce")
+}
+
+/// An invitation to link, made by an admin: a one-time code, valid an hour, holding this household's address, the
+/// invitation's id, and a secret, of which only the SHA-256 is kept.
+model LinkInvitation {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  secretHash        String    @map("secret_hash") @db.VarChar(64)
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// When a household accepted it; it works once.
+  usedAt            DateTime? @map("used_at") @db.Timestamptz(3)
+  createdByMemberId String?   @map("created_by_member_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("link_invitation")
+}
+
+/// A link to another household. Each side keeps its own row: its own id, which the other names in every request it
+/// sends, and the other's id, which this side names in every request it sends there.
+model Link {
+  /// This side's id for the link: requests from the peer carry it.
+  id            String      @id @default(uuid(7)) @db.Uuid
+  /// The peer's id for the link: requests to the peer carry it.
+  peerLinkId    String      @map("peer_link_id") @db.Uuid
+  peerName      String      @map("peer_name") @db.VarChar(120)
+  /// The peer's address, such as `https://lantern.example.com`.
+  peerAddress   String      @map("peer_address") @db.VarChar(2048)
+  /// The peer's Ed25519 public key, raw and base64url: every request from it is checked against it.
+  peerPublicKey String      @map("peer_public_key") @db.VarChar(64)
+  nonces        LinkNonce[]
+  shares        LinkShare[]
+  albumShares   LinkAlbumShare[]
+  albums        Album[]
+  /// The calendars this household keeps of what the peer shares.
+  calendars     Calendar[]
+  /// When the peer was last heard from: a signed request from it that held, or a push to it that went through.
+  lastContactAt DateTime?   @map("last_contact_at") @db.Timestamptz(3)
+  /// When this household's signing key was replaced, because it couldn't be read after a restore under another
+  /// APP_SECRET_KEY (#1938): the peer still holds the old public half, so nothing is sent to it until an admin links
+  /// again. Null for a link that works.
+  relinkNeededAt DateTime?  @map("relink_needed_at") @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("link")
+}
+
+/// A local calendar shared with a linked household: the worker pushes its events, signed, after each change and on a
+/// 15-minute sweep, backing off while the other household fails.
+model LinkShare {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  // Cascade both ways: a share goes with its link and with its calendar.
+  linkId     String    @map("link_id") @db.Uuid
+  link       Link      @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  calendarId String    @map("calendar_id") @db.Uuid
+  calendar   Calendar  @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  /// When a push last went through; null before the first.
+  lastSentAt DateTime? @map("last_sent_at") @db.Timestamptz(3)
+  /// When the next push is due regardless of changes: the sweep, or the backoff after a failure.
+  nextSendAt DateTime  @default(now()) @map("next_send_at") @db.Timestamptz(3)
+  failures   Int       @default(0)
+  /// The last push's failure; null while healthy.
+  errorCode  String?   @map("error_code") @db.VarChar(40)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([linkId, calendarId])
+  @@map("link_share")
+}
+
+/// An album this household shares with a link (LNK-2): one of its Immich albums, whose photo list the worker pushes,
+/// signed, when its hash differs from the last one sent, and every 15 minutes (or the backoff) to catch anything the
+/// other side lost. Cascades with either side.
+model LinkAlbumShare {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  linkId       String    @map("link_id") @db.Uuid
+  link         Link      @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  albumId      String    @map("album_id") @db.Uuid
+  album        Album     @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  /// The SHA-256 of the last push that went through, so a changed list goes at the next minute.
+  lastSentHash String?   @map("last_sent_hash") @db.VarChar(64)
+  lastSentAt   DateTime? @map("last_sent_at") @db.Timestamptz(3)
+  nextSendAt   DateTime  @default(now()) @map("next_send_at") @db.Timestamptz(3)
+  failures     Int       @default(0)
+  errorCode    String?   @map("error_code") @db.VarChar(40)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([linkId, albumId])
+  @@index([albumId])
+  @@map("link_album_share")
+}
+
+/// A photo a linked household shares here, in one of its albums (LNK-2): its id there, caption, date, and size as
+/// pushed, and the photo it became here once the worker fetched it (null until then, and after a failed try, until
+/// `next_fetch_at`). Leaving the pushed list leaves the photo. Cascades with the album.
+model LinkedPhoto {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  albumId     String    @map("album_id") @db.Uuid
+  album       Album     @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  remoteId    String    @map("remote_id") @db.Uuid
+  caption     String?   @db.VarChar(500)
+  takenAt     DateTime? @map("taken_at") @db.Timestamptz(3)
+  width       Int?
+  height      Int?
+  /// The copy kept here, shared by the rows of the same photo in the link's other albums, so it's fetched once.
+  photoId     String?   @map("photo_id") @db.Uuid
+  photo       Photo?    @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  failures    Int       @default(0)
+  nextFetchAt DateTime  @default(now()) @map("next_fetch_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([albumId, remoteId])
+  @@index([photoId, nextFetchAt])
+  @@map("linked_photo")
+}

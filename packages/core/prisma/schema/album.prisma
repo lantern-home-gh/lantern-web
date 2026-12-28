@@ -1,0 +1,42 @@
+// album.prisma: photo albums: the Immich albums an admin chose, and the library's photos in each. Recently added isn't
+// stored: it is worked out when read (docs/decisions/592-albums.md).
+
+/// An album. Unchoosing one deletes it softly: the purge removes it 30 days later, and choosing it again revives it.
+model Album {
+  id            String             @id @default(uuid(7)) @db.Uuid
+  name          String             @db.VarChar(80)
+  /// The Immich album it shows, whose photos and name it follows; null for an album made in Lantern. Unlinking
+  /// deletes the album softly, and linking the same Immich album again revives it.
+  immichAlbumId String?            @unique @map("immich_album_id") @db.Uuid
+  /// For an album a linked household shares here (LNK-2): the link, and that household's id for the album. Its
+  /// photos are pushed (LinkedPhoto); unsharing or unlinking deletes it softly.
+  linkId        String?            @map("link_id") @db.Uuid
+  link          Link?              @relation(fields: [linkId], references: [id], onDelete: SetNull)
+  linkedRemoteId String?           @map("linked_remote_id") @db.Uuid
+  linkShares    LinkAlbumShare[]
+  linkedPhotos  LinkedPhoto[]
+  /// True for "From family", the one album of approved uploads Lantern keeps while Immich isn't connected (PHO-8);
+  /// null for every other, so the unique index allows one.
+  isUploads     Boolean?           @unique @map("is_uploads")
+  uploadsOf     ImmichServer?
+  deletedAt     DateTime?          @map("deleted_at") @db.Timestamptz(3)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  photos        AlbumPhoto[]
+
+  @@unique([linkId, linkedRemoteId])
+  @@map("album")
+}
+
+/// A photo in an album, at most once. Deleting either removes the link.
+model AlbumPhoto {
+  albumId String   @map("album_id") @db.Uuid
+  album   Album    @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  photoId String   @map("photo_id") @db.Uuid
+  photo   Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  addedAt DateTime @default(now()) @map("added_at") @db.Timestamptz(3)
+
+  @@id([albumId, photoId])
+  @@index([photoId])
+  @@map("album_photo")
+}

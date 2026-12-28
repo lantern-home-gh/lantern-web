@@ -1,0 +1,31 @@
+// weather.prisma: the weather forecast cache (SPEC Section 9).
+
+// The worker's refresh-weather job fetches Open-Meteo's forecast for the household location into it, and the weather
+// routes read only from it, so no request waits on Open-Meteo and displays keep a forecast through an outage
+// (docs/decisions/187-weather.md).
+
+model WeatherForecast {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  // Always true: one forecast, for the one household (docs/decisions/42-setup-api.md).
+  singleton     Boolean   @unique @default(true)
+  // The place, zone, and units the row is for. When the household's differ, the row is for somewhere else: the
+  // routes ignore it and the job replaces it on its next run.
+  lat           Float
+  lon           Float
+  // The days are cut at midnight in this zone, so a new zone needs a new fetch too.
+  timezone      String
+  units         Units
+  // Zod-validated Forecast (packages/shared/src/api/weather.ts); null until a fetch for this place succeeds.
+  forecast      Json?
+  fetchedAt     DateTime? @map("fetched_at") @db.Timestamptz(3)
+  // The last failure's code, cleared by the next success; Settings → Integrations shows it.
+  errorCode     String?   @map("error_code")
+  // Failures in a row, for the backoff.
+  failures      Int       @default(0)
+  // When the job fetches next: 30 minutes after a success, later after each failure.
+  nextAttemptAt DateTime  @map("next_attempt_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("weather_forecast")
+}

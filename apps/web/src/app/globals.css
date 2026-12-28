@@ -1,0 +1,1092 @@
+/* globals.css: Tailwind, shadcn/ui's base, Lantern's design tokens mapped onto shadcn's variables and Tailwind
+   utilities, and the display's scale and touch sizes (docs/decisions/214-canvas-look.md, 117-shadcn-mira.md). */
+@import "tailwindcss";
+/* Animation utilities and the data-state variants that shadcn/ui components use. */
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* dark: utilities apply when the theme script (src/theme/theme.ts) has set data-theme="dark" on <html>. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* The display's layout follows its orientation setting, not the viewport: the shell puts the effective one on
+   <html> (DSP-2), so these replace Tailwind's media-query variants of the same names. */
+@custom-variant portrait (&:where([data-orientation="portrait"], [data-orientation="portrait"] *));
+@custom-variant landscape (&:where([data-orientation="landscape"], [data-orientation="landscape"] *));
+/* display: applies on /display, where the display layout puts data-surface="display" on <html>. */
+@custom-variant display (&:where([data-surface="display"], [data-surface="display"] *));
+
+/* Exposes the variables below as Tailwind utilities, such as bg-background and rounded-lg, plus Lantern's own:
+   bg-surface, text-muted-foreground, bg-member-coral-fill, rounded-card, font-sans (Figtree). */
+@theme inline {
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent-ui);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Lantern's tokens by their own names. */
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  /* A highlighted row (#1912): the household accent at ROW_HOVER_TINT (12%) over the surface, unlike both stripes. */
+  --color-row-hover: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-brand: var(--accent);
+  --color-on-brand: var(--on-accent);
+  /* Lantern's own colours (BRAND in the design tokens): the mark, not the household's accent. */
+  --color-lantern: var(--lantern);
+  --color-lantern-flame: var(--lantern-flame);
+  --color-lantern-window: var(--lantern-window);
+  --color-lantern-glow: var(--lantern-glow);
+  --color-now: var(--now);
+  --color-member-coral-fill: var(--member-coral-fill);
+  --color-member-coral-ink: var(--member-coral-ink);
+  --color-member-coral-accent: var(--member-coral-accent);
+  --color-member-tangerine-fill: var(--member-tangerine-fill);
+  --color-member-tangerine-ink: var(--member-tangerine-ink);
+  --color-member-tangerine-accent: var(--member-tangerine-accent);
+  --color-member-sunflower-fill: var(--member-sunflower-fill);
+  --color-member-sunflower-ink: var(--member-sunflower-ink);
+  --color-member-sunflower-accent: var(--member-sunflower-accent);
+  --color-member-lime-fill: var(--member-lime-fill);
+  --color-member-lime-ink: var(--member-lime-ink);
+  --color-member-lime-accent: var(--member-lime-accent);
+  --color-member-mint-fill: var(--member-mint-fill);
+  --color-member-mint-ink: var(--member-mint-ink);
+  --color-member-mint-accent: var(--member-mint-accent);
+  --color-member-teal-fill: var(--member-teal-fill);
+  --color-member-teal-ink: var(--member-teal-ink);
+  --color-member-teal-accent: var(--member-teal-accent);
+  --color-member-sky-fill: var(--member-sky-fill);
+  --color-member-sky-ink: var(--member-sky-ink);
+  --color-member-sky-accent: var(--member-sky-accent);
+  --color-member-periwinkle-fill: var(--member-periwinkle-fill);
+  --color-member-periwinkle-ink: var(--member-periwinkle-ink);
+  --color-member-periwinkle-accent: var(--member-periwinkle-accent);
+  --color-member-lavender-fill: var(--member-lavender-fill);
+  --color-member-lavender-ink: var(--member-lavender-ink);
+  --color-member-lavender-accent: var(--member-lavender-accent);
+  --color-member-orchid-fill: var(--member-orchid-fill);
+  --color-member-orchid-ink: var(--member-orchid-ink);
+  --color-member-orchid-accent: var(--member-orchid-accent);
+  --color-member-rose-fill: var(--member-rose-fill);
+  --color-member-rose-ink: var(--member-rose-ink);
+  --color-member-rose-accent: var(--member-rose-accent);
+  --color-member-slate-fill: var(--member-slate-fill);
+  --color-member-slate-ink: var(--member-slate-ink);
+  --color-member-slate-accent: var(--member-slate-accent);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-card: var(--radius-card);
+  --radius-event: var(--radius-event);
+  --radius-pill: var(--radius-pill);
+
+  --shadow-card: var(--shadow);
+  --shadow-raised: var(--raised-shadow);
+
+  /* A heading's weight and tracking come with its size (text-date, text-title, text-event): an explicit font-* or
+     tracking-* utility beside it still wins. */
+  --text-wordmark: var(--type-wordmark);
+  --text-wordmark--font-weight: var(--type-wordmark-weight);
+  --text-wordmark--letter-spacing: var(--type-wordmark-tracking);
+  --text-date: var(--type-date);
+  --text-date--font-weight: var(--type-date-weight);
+  --text-date--letter-spacing: var(--type-date-tracking);
+  --text-title: var(--type-title);
+  --text-title--font-weight: var(--type-title-weight);
+  --text-title--letter-spacing: var(--type-title-tracking);
+  --text-event: var(--type-event);
+  --text-event--font-weight: var(--type-event-weight);
+  --text-body: var(--type-body);
+  --text-caption: var(--type-caption);
+}
+
+/* shadcn/ui's theme variables, mapped onto the tokens. The token values switch with data-theme, so this mapping is
+   the same in both themes. It is declared on every element that sets data-theme, not only on :root, because a custom
+   property is resolved where it is declared: a mapping inherited from :root would keep the page's colours inside a
+   wrapper that switches theme (the gallery shows both themes on one page). shadcn's own --accent (a hover tint) is
+   --accent-ui here, because --accent is the household accent in SPEC Section 8.12. */
+:root,
+[data-theme] {
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover: var(--surface);
+  --popover-foreground: var(--text);
+  --primary: var(--accent);
+  --primary-foreground: var(--on-accent);
+  --secondary: var(--surface-muted);
+  --secondary-foreground: var(--text);
+  --muted: var(--surface-muted);
+  --muted-foreground: var(--text-muted);
+  --accent-ui: var(--surface-muted);
+  --accent-foreground: var(--text);
+  /* Coral's ink, lightened in dark until a delete button's label reads on its tint in a card (destructiveColor). */
+  --destructive: var(--danger);
+  --border: var(--hairline);
+  --input: var(--hairline);
+  --ring: var(--accent);
+  /* shadcn's default radius (10 px); its other radii derive from it. */
+  --radius: 0.625rem;
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--text);
+  --sidebar-primary: var(--accent);
+  --sidebar-primary-foreground: var(--on-accent);
+  --sidebar-accent: var(--surface-muted);
+  --sidebar-accent-foreground: var(--text);
+  --sidebar-border: var(--hairline);
+  --sidebar-ring: var(--accent);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans antialiased;
+  }
+  /* A native select's open list (#1795): Chromium and Firefox draw it from its options, which inherited the field's
+     text (light in a dark theme) and had no background of their own, so the list came out white with near-invisible
+     options. Each option and group takes the popover's opaque colours, so the list draws as the theme's menus do; the
+     closed select keeps its own look, and a phone's own picker ignores them. */
+  option,
+  optgroup {
+    @apply bg-popover text-popover-foreground;
+  }
+  /* While the app's shell is on screen, it is the page: pinned to the viewport, with each screen scrolling inside it.
+     NOTE: anything outside it (a portal, the toast region) that ran past the window's right edge made the document
+     wider, and iPadOS Safari zoomed the page out to fit it, leaving a blank strip beside the shell. Clipped here, the
+     document can't widen or scroll at all; a pan iPadOS leaves after typing is undone by usePinnedPage (#1139).
+     NOTE: clipped, the page still bounced: a drag that began where nothing scrolls, such as the sidebar's footer, went
+     to the page, and iPadOS moved the whole shell up past its end, over an empty band (#1172). No overscroll here
+     stops that where it's honoured, as on the display; Chrome on an iPad needed such drags cancelled too, which
+     usePinnedPage does (#1175). */
+  html:has([data-app-shell]),
+  html:has([data-app-shell]) body {
+    overflow: clip;
+    overscroll-behavior: none;
+  }
+  /* Kiosk hardening (DSP-5) on the whole display, dialogs and sheets included, which render outside the shell:
+     nothing selects, no long-press callout, no pinch zoom or pull-to-refresh, and no image can be dragged away. */
+  html[data-surface="display"] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: pan-x pan-y;
+    overscroll-behavior: none;
+  }
+  html[data-surface="display"] img {
+    -webkit-user-drag: none;
+  }
+  /* A display reloaded for a new build during its screensaver starts black (#1645): the inline script in
+     display/surface.tsx marks <html> before the first paint, and lib/reload-dark.ts lifts it, at once beneath the
+     screensaver as it comes back or fading over DARK_LIFT_MS (1.5 s) to show the screen. Above night mode's cover
+     (z-[70]); it takes a touch while it holds, which lifts it, so nothing unseen beneath is pressed. */
+  html[data-reload-dark]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    background: black;
+    transition: opacity 1.5s ease-in-out;
+  }
+  html[data-reload-dark="lifting"]::after {
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* Scroll bars in the theme's colours (#2057): thin, the thumb in the theme's muted ink and the track clear, rather
+     than the system's grey. scrollbar-color inherits, so it's set wherever a theme is, as the colours are; macOS draws
+     a colour only beside a width, so both are set. The rules after this one that hide a bar still win. */
+  @supports (scrollbar-color: auto) {
+    :root,
+    [data-theme] {
+      scrollbar-color: color-mix(in srgb, var(--text-muted) 45%, transparent) transparent;
+    }
+    * {
+      scrollbar-width: thin;
+    }
+  }
+  /* Safari has no scrollbar-color: its own scroll bar parts, drawn the same way, the thumb inset by a clear border.
+     NOTE: only where a mouse scrolls, since a phone's own indicators fade as they should, and never on a display. */
+  @supports not (scrollbar-color: auto) {
+    @media (pointer: fine) {
+      html:not([data-surface="display"]) ::-webkit-scrollbar {
+        width: 0.625rem;
+        height: 0.625rem;
+        background: transparent;
+      }
+      html:not([data-surface="display"]) ::-webkit-scrollbar-thumb {
+        border: 0.1875rem solid transparent;
+        border-radius: 9999px;
+        background: color-mix(in srgb, var(--text-muted) 45%, transparent) padding-box;
+      }
+      html:not([data-surface="display"]) ::-webkit-scrollbar-thumb:hover {
+        background-color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+      }
+      html:not([data-surface="display"]) ::-webkit-scrollbar-track,
+      html:not([data-surface="display"]) ::-webkit-scrollbar-corner {
+        background: transparent;
+      }
+    }
+  }
+  /* No scroll bars on a wall display (#864): a card that holds more scrolls under a finger, and a bar along its edge is
+     only clutter on a screen read from across the room. */
+  html[data-surface="display"],
+  html[data-surface="display"] * {
+    scrollbar-width: none;
+  }
+  /* No pointer on a display nobody touches (#883): one left where a setup mouse last moved it would sit on the screen
+     for good. Important, since the utilities layer's `cursor-pointer` would otherwise win over this base rule. */
+  html[data-no-touch],
+  html[data-no-touch] * {
+    cursor: none !important;
+  }
+  /* The app's shell is pinned to the viewport (app/shell.tsx), so the document never scrolls; this stops it bouncing
+     too, as iPadOS Safari would on a drag at a screen's end (#761). */
+  html:has([data-slot="sidebar-wrapper"]) {
+    overscroll-behavior: none;
+  }
+  /* The root size, which every rem follows: the display is 1.5 times the phone's (DSP-6: 12 px captions become 18 px),
+     times the display's own text size (DSP-2). */
+  html {
+    --surface-scale: 1;
+    --font-scale: 1;
+    font-size: calc(100% * var(--surface-scale) * var(--font-scale));
+  }
+  html[data-surface="display"] {
+    --surface-scale: 1.5;
+  }
+  html[data-font-scale="large"] {
+    --font-scale: 1.125;
+  }
+  html[data-font-scale="larger"] {
+    --font-scale: 1.25;
+  }
+  /* The PIN pad's wrong-PIN shake (SPEC Section 8.10); reduced motion cuts it to nothing below. */
+  @keyframes shake {
+    10%,
+    90% {
+      transform: translateX(-2px);
+    }
+    20%,
+    80% {
+      transform: translateX(4px);
+    }
+    30%,
+    50%,
+    70% {
+      transform: translateX(-6px);
+    }
+    40%,
+    60% {
+      transform: translateX(6px);
+    }
+  }
+  .animate-shake {
+    animation: shake 0.4s var(--motion-ease, ease-out) both;
+  }
+  /* Celebrations (THM-2): each particle flies by its own --x and --y, after its --delay, in its --hue; the container
+     glows its edge. Reduced motion (below) stops the particles and keeps the glow, still, for the 1.5 s. */
+  @keyframes celebration-fall {
+    from {
+      transform: translate(-50%, -16px) rotate(0deg);
+      opacity: 1;
+    }
+    to {
+      transform: translate(calc(-50% + var(--x)), var(--y)) rotate(var(--spin));
+      opacity: 0;
+    }
+  }
+  @keyframes celebration-burst {
+    from {
+      transform: translate(-50%, -50%) scale(0.3);
+      opacity: 1;
+    }
+    to {
+      transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1);
+      opacity: 0;
+    }
+  }
+  @keyframes celebration-glow {
+    0%,
+    100% {
+      box-shadow: inset 0 0 0 0 transparent;
+    }
+    30% {
+      box-shadow: inset 0 0 0 4px var(--accent);
+    }
+  }
+  .celebration {
+    animation: celebration-glow var(--motion-celebration) var(--motion-ease) both;
+  }
+  .celebration-confetti,
+  .celebration-stars,
+  .celebration-fireworks {
+    position: absolute;
+    animation: celebration-burst var(--motion-celebration) var(--motion-ease) var(--delay) both;
+  }
+  .celebration-confetti {
+    top: 0;
+    left: 50%;
+    width: 8px;
+    height: 12px;
+    border-radius: 2px;
+    background: var(--hue);
+    animation-name: celebration-fall;
+  }
+  .celebration-stars {
+    top: 50%;
+    left: 50%;
+    font-size: 1.5rem;
+    color: var(--hue);
+  }
+  .celebration-fireworks {
+    top: 30%;
+    left: var(--left);
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--hue);
+  }
+  /* Snow, winter's holiday effect (THM-5, components/snowfall.tsx): each flake falls the snowfall's height (a size container,
+     so 100cqh is the screen's height over the screen, and the box's in the gallery), swaying once on the way, by its own
+     --left, --size, --duration, --delay, --sway, and --opacity. Only transform moves, which the compositor draws, so a
+     Raspberry Pi keeps up. A dot of the surface with a faint shadow in the ink shows on light themes, and the ink itself
+     on dark ones. Reduced motion never renders it (useHolidayMode). */
+  @keyframes snow-fall {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    50% {
+      transform: translate3d(var(--sway), 50cqh, 0);
+    }
+    to {
+      transform: translate3d(0, calc(100cqh + 2rem), 0);
+    }
+  }
+  .snowfall {
+    container-type: size;
+  }
+  .snowflake {
+    position: absolute;
+    top: -1rem;
+    left: var(--left);
+    width: var(--size);
+    height: var(--size);
+    border-radius: 9999px;
+    background: var(--surface);
+    box-shadow: 0 0 3px color-mix(in oklab, var(--text) 35%, transparent);
+    opacity: var(--opacity);
+    animation: snow-fall var(--duration) linear var(--delay) infinite;
+  }
+  [data-theme="dark"] .snowflake {
+    background: var(--text);
+    box-shadow: none;
+  }
+  /* A holiday's fly-by (THM-5, components/flyby.tsx): its drawing once across the sky in 7 s (FLYBY_MS), from wholly
+     off its left edge to wholly off its right (a size container, so 100cqw is its width and 100% the drawing's), rising
+     then sinking a little across the top with a slight tilt, while it bobs. Only transform moves. Reduced motion never
+     renders it (useHolidayMode). */
+  @keyframes flyby-cross {
+    from {
+      transform: translate3d(-100%, 14cqh, 0) rotate(-3deg);
+    }
+    50% {
+      transform: translate3d(calc(50cqw - 50%), 6cqh, 0) rotate(0deg);
+    }
+    to {
+      transform: translate3d(100cqw, 10cqh, 0) rotate(2deg);
+    }
+  }
+  @keyframes flyby-bob {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(-6px);
+    }
+  }
+  .flyby-sky {
+    container-type: size;
+  }
+  .flyby {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: clamp(10rem, 24cqw, 22rem);
+    animation: flyby-cross 7s linear both;
+  }
+  .flyby-bob {
+    animation: flyby-bob 0.6s ease-in-out infinite alternate;
+  }
+  /* Completing a to-do or a chore (#693): its check pops and a ring of stars flies out of it in its --hue. A row that
+     leaves its list holds, shown done, while the stars fly, then collapses and fades as the rows below slide up; one
+     that joins grows in. The collapse clips the row only once the stars are gone: overflow animates discretely, so
+     it turns hidden between the two keyframes that say so. A list with a gap names it in --row-gap, which the row
+     takes back as it collapses and gives out as it grows in. Reduced motion (below) ends each at once. */
+  @keyframes check-pop {
+    0% {
+      transform: scale(1);
+    }
+    40% {
+      transform: scale(1.3);
+    }
+    70% {
+      transform: scale(0.92);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+  .animate-check-pop {
+    animation: check-pop 0.35s var(--motion-ease) both;
+  }
+  /* Holding a to-do's check (#702): a ring fills around it over the hold's half second (HOLD_MS in lib/hold.ts). */
+  @keyframes hold-ring {
+    from {
+      stroke-dashoffset: 100;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  .animate-hold-ring {
+    stroke-dasharray: 100;
+    animation: hold-ring 0.5s linear both;
+  }
+  @keyframes check-burst {
+    from {
+      transform: translate(-50%, -50%) scale(0.4);
+      opacity: 1;
+    }
+    to {
+      transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1);
+      opacity: 0;
+    }
+  }
+  .check-burst {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    font-size: 0.75rem;
+    line-height: 1;
+    color: var(--hue);
+    pointer-events: none;
+    animation: check-burst 0.6s var(--motion-ease) both;
+  }
+  @keyframes row-leave {
+    0%,
+    60% {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    100% {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      margin-bottom: calc(-1 * var(--row-gap, 0px));
+    }
+  }
+  @keyframes row-leave-clip {
+    0%,
+    60% {
+      overflow: visible;
+    }
+    61%,
+    100% {
+      overflow: hidden;
+    }
+  }
+  @keyframes row-enter-clip {
+    0%,
+    99% {
+      overflow: hidden;
+    }
+    100% {
+      overflow: visible;
+    }
+  }
+  @keyframes row-enter {
+    from {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      margin-bottom: calc(-1 * var(--row-gap, 0px));
+    }
+    to {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+  }
+  /* The screensaver's slow pan and zoom (PHO-3): each photo drifts from its --pan-from to its --pan-to over its time
+     on screen and its fade, and holds there if the next is late. Reduced motion (below) holds it still. */
+  @keyframes pan {
+    from {
+      transform: var(--pan-from);
+    }
+    to {
+      transform: var(--pan-to);
+    }
+  }
+  .animate-pan {
+    animation: pan var(--pan-duration) linear both;
+  }
+  /* A screen opening (#1182): it fades in and rises a few pixels, on both surfaces, each time the shells' keyed wrapper
+     mounts. NOTE: `backwards`, not `both`: a transform kept after the end would make the screen the containing block
+     of anything fixed inside it (the display's suggestion strip). Off where a device or display turned it off, and still
+     under reduced motion (below). */
+  @keyframes screen-enter {
+    from {
+      opacity: 0;
+      transform: translateY(0.5rem);
+    }
+  }
+  .screen-enter {
+    animation: screen-enter var(--motion-slow) var(--motion-ease) backwards;
+  }
+  html[data-screen-transitions="off"] .screen-enter {
+    animation: none;
+  }
+  /* The app starting (#1641): the Lantern mark's flame flickers and its window glows while it waits, the whole fading in
+     after a moment so a quick start never flashes it; then the app fades in over the same canvas (app-arrive on the
+     shell). Reduced motion keeps them still (below). */
+  @keyframes lantern-flicker {
+    0%,
+    100% {
+      transform: scale(1, 1);
+    }
+    30% {
+      transform: scale(0.93, 1.07);
+    }
+    55% {
+      transform: scale(1.05, 0.96);
+    }
+    80% {
+      transform: scale(0.97, 1.03);
+    }
+  }
+  @keyframes lantern-glow {
+    50% {
+      opacity: 0.8;
+    }
+  }
+  @keyframes app-arrive {
+    from {
+      opacity: 0;
+    }
+  }
+  .app-loading {
+    animation: app-arrive var(--motion-slow) var(--motion-ease) var(--motion-fast) backwards;
+  }
+  .app-loading [data-part="flame"] {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: lantern-flicker var(--motion-celebration) ease-in-out infinite;
+  }
+  .app-loading [data-part="window"] {
+    animation: lantern-glow var(--motion-celebration) ease-in-out infinite;
+  }
+  .app-arrive {
+    animation: app-arrive var(--motion-slow) var(--motion-ease) backwards;
+  }
+  /* An image waiting to load (LoadingImage, #1956): its own box pulses as a skeleton does, from a moment after it
+     mounts, so an image the browser already has never flashes it; once loaded, it fades in. Home's photo card pulses
+     the same way until its first photo has loaded (DashboardSlideshow). Reduced motion keeps both still (below). */
+  @keyframes image-wait {
+    from {
+      background-color: transparent;
+    }
+  }
+  @keyframes image-pulse {
+    50% {
+      opacity: 0.5;
+    }
+  }
+  .loading-pulse,
+  .slideshow-waiting:not(:has([data-loaded="true"])) {
+    background-color: var(--muted);
+    animation:
+      image-wait var(--motion-fast) step-end,
+      image-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) var(--motion-fast) infinite;
+  }
+  .loading-arrive {
+    animation: app-arrive var(--motion-slow) var(--motion-ease) backwards;
+  }
+  /* The boot loader (components/boot-loader.tsx, #1709): over the page from its first paint, in the page's colour,
+     until a screen draws: any <main> but a loading one. Without :has() it never shows, rather than staying on top. */
+  .boot-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    pointer-events: none;
+  }
+  body:has(main:not([data-booting])) .boot-loader {
+    display: none;
+  }
+  @supports not selector(:has(*)) {
+    .boot-loader {
+      display: none;
+    }
+  }
+  /* A phone's screen transitions (#1625, lib/screen-motion.ts): while one runs, <html> says which way it goes, the
+     screen's frame is the one part that moves, scrolled as it was, and the fade above stays out of it. The rest of the
+     page (the top bar, the bottom bar) swaps in place. A push slides the next screen in from the right over the last,
+     which shifts left and dims a little; a pop is the reverse; a tab switch crossfades. Reduced motion never starts
+     one. The frame paints the page's colour (app/app/shell.tsx), so its images are opaque and the screen arriving
+     covers the one leaving (#1651). */
+  html[data-screen-motion] [data-screen-frame] {
+    view-transition-name: screen;
+  }
+  /* The bottom bar stays over the sliding screen, as it was: its new image alone, still. */
+  html[data-screen-motion] [data-bottom-bar] {
+    view-transition-name: bottom-bar;
+  }
+  ::view-transition-old(bottom-bar) {
+    display: none;
+  }
+  ::view-transition-new(bottom-bar) {
+    animation: none;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+  ::view-transition-old(screen),
+  ::view-transition-new(screen) {
+    mix-blend-mode: normal;
+    animation-duration: var(--motion-navigate);
+    animation-timing-function: var(--motion-spring);
+    animation-fill-mode: both;
+  }
+  html[data-screen-motion="push"]::view-transition-old(screen) {
+    animation-name: screen-recede;
+  }
+  html[data-screen-motion="push"]::view-transition-new(screen) {
+    animation-name: screen-arrive;
+  }
+  /* Going back, the leaving screen stays on top as it slides away. */
+  html[data-screen-motion="pop"]::view-transition-old(screen) {
+    z-index: 1;
+    animation-name: screen-leave;
+  }
+  html[data-screen-motion="pop"]::view-transition-new(screen) {
+    animation-name: screen-return;
+  }
+  html[data-screen-motion="fade"]::view-transition-old(screen) {
+    animation: screen-fade-out var(--motion-base) var(--motion-ease) both;
+  }
+  html[data-screen-motion="fade"]::view-transition-new(screen) {
+    animation: screen-fade-in var(--motion-base) var(--motion-ease) both;
+  }
+  @keyframes screen-arrive {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes screen-recede {
+    to {
+      transform: translateX(-30%);
+      filter: brightness(0.9);
+    }
+  }
+  @keyframes screen-leave {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes screen-return {
+    from {
+      transform: translateX(-30%);
+      filter: brightness(0.9);
+    }
+  }
+  @keyframes screen-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes screen-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  /* SPEC Section 8.12: honour prefers-reduced-motion. Transitions still fire so state-driven styles apply at once. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+    /* A celebration's particles stay home, and its edge glows, still, for as long as it would have played. */
+    .celebration-confetti,
+    .celebration-stars,
+    .celebration-fireworks {
+      display: none;
+    }
+    .celebration {
+      animation: none !important;
+      box-shadow: inset 0 0 0 4px var(--accent);
+    }
+    .animate-pan {
+      animation: none !important;
+    }
+  }
+}
+
+/* The phone app's bottom bar (#1626, components/bottom-bar.tsx): a capsule floating over the screen above the home
+   indicator, frosted glass over Lantern's surface (the screen blurred and its colours lifted through a translucent
+   surface), a hairline round it and a highlight along its top edge, on the raised shadow the quick-add button beside
+   it has too. NOTE: --raised-shadow is a whole shadow list, not a colour, so it ends the declaration as layers of its
+   own; used as a layer's colour it made the declaration invalid, and the bar drew no shadow at all (#1683). The shell
+   reserves its height under each screen as --app-bottom-bar (below). Where the browser can't blur, the surface is
+   solid. In the iOS app the bar is native (docs/decisions/979-app-bundle.md) and this one isn't drawn. */
+@layer components {
+  .bottom-bar {
+    --bottom-bar-height: 4rem;
+    position: fixed;
+    z-index: 30;
+    inset-inline: 1rem;
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    margin-inline: auto;
+    max-width: 30rem;
+    height: var(--bottom-bar-height);
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+    border-radius: 9999px;
+    background: color-mix(in oklab, var(--surface) 68%, transparent);
+    backdrop-filter: blur(24px) saturate(1.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
+    box-shadow:
+      inset 0 0.5px 0 var(--surface),
+      0 0 0 0.5px var(--hairline),
+      var(--raised-shadow);
+    transition:
+      transform var(--motion-base) var(--motion-ease),
+      opacity var(--motion-base) var(--motion-ease);
+  }
+  [data-theme="dark"] .bottom-bar {
+    background: color-mix(in oklab, var(--surface) 72%, transparent);
+    box-shadow:
+      inset 0 0.5px 0 color-mix(in oklab, var(--text) 24%, transparent),
+      0 0 0 0.5px var(--hairline),
+      var(--raised-shadow);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .bottom-bar {
+      background: var(--surface);
+    }
+  }
+  /* Out of the way while the keyboard is up or something covers the screen. */
+  .bottom-bar[data-hidden] {
+    transform: translateY(calc(100% + 2rem));
+    opacity: 0;
+  }
+  .bottom-bar-tab {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    height: calc(100% - 0.75rem);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    padding-inline: 0.25rem;
+    border-radius: 9999px;
+    color: var(--text-muted);
+    font-weight: 600;
+    transition:
+      color var(--motion-fast) var(--motion-ease),
+      background-color var(--motion-fast) var(--motion-ease);
+  }
+  .bottom-bar-tab[aria-current="page"] {
+    color: var(--text);
+    background: color-mix(in oklab, var(--text) 8%, transparent);
+  }
+}
+
+/* The room the bottom bar takes from the screen's foot, its safe area included, which the screen's frame pads and
+   the floating buttons rise by: the CSS bar's on a phone, nothing elsewhere. A native bar's room (PhoneBar) is never
+   less than the CSS bar's, --bottom-bar-css-room. */
+@media (max-width: 47.99rem) {
+  :root {
+    --bottom-bar-css-room: calc(4rem + max(0.75rem, env(safe-area-inset-bottom)));
+  }
+  [data-bottom-bar-room="css"] {
+    --app-bottom-bar: var(--bottom-bar-css-room);
+  }
+}
+
+/* The switch as on the design canvas: a white thumb with a small shadow on a solid track. shadcn paints the thumb in
+   --background and the off track in --input, which here are the warm page and a translucent hairline, so on a card an
+   off switch all but vanished (thumb on track 1.10:1). Redeclaring the two variables on the switch keeps the primitive
+   stock; in dark its own dark: thumb colours still win, and the track is the field at 80%. Unlayered, so the shadow
+   outranks the thumb's ring-0. */
+[data-slot="switch"] {
+  --input: var(--field);
+}
+[data-slot="switch-thumb"] {
+  --background: var(--surface);
+  @apply shadow-sm;
+}
+
+/* DSP-6: on the display every control is a 56 px touch target. shadcn's controls are 36 px at the phone's scale (54
+   at the display's, the small sizes less), so their slots get a minimum size here instead of edits to each
+   component; Lantern's own controls carry data-slot="touch" to join in. Small controls that can't grow without
+   changing their look (the switch) get an invisible hit area instead. Outside any layer on purpose: unlayered rules
+   outrank Tailwind's utilities, so a component's own min-w-7 or min-h-9 can't take a control back under 56 px. */
+[data-surface="display"]
+  :is(
+    [data-slot="button"],
+    [data-slot="toggle"],
+    [data-slot="toggle-group-item"],
+    [data-slot="input"],
+    [data-slot="input-group"],
+    [data-slot="item"],
+    [data-slot="select-trigger"],
+    [data-slot="select-item"],
+    [data-slot="tabs-trigger"],
+    [data-slot="touch"]
+  ) {
+  min-height: 56px;
+}
+[data-surface="display"]
+  :is(
+    [data-slot="button"],
+    [data-slot="toggle"],
+    [data-slot="toggle-group-item"],
+    [data-slot="touch"]
+  ) {
+  min-width: 56px;
+}
+/* LST-4: while the display's keyboard is up (display/keyboard.tsx), what it covers moves above it: the screen's
+   bottom padding grows by the keyboard's height, and an open dialog centres in the space left, scrolling if it must.
+   Unlayered, like the rules above, to outrank the screens' own padding utilities. */
+[data-surface="display"][data-keyboard="open"] main {
+  padding-bottom: var(--keyboard-inset);
+}
+[data-surface="display"][data-keyboard="open"] [data-slot="dialog-content"] {
+  top: calc((100dvh - var(--keyboard-inset)) / 2);
+  max-height: calc(100dvh - var(--keyboard-inset) - 1rem);
+  overflow-y: auto;
+}
+[data-surface="display"] [data-slot="switch"] {
+  position: relative;
+}
+/* The switch's track is sized in px, its thumb in rem, so at the display's scale the thumb outgrew the track and a
+   checked one stuck out past its end. In rem the track keeps shadcn's proportions at any root size: the thumb's travel
+   (its width less 2 px) plus its width is the track less its 1 px borders. */
+[data-surface="display"] [data-slot="switch"][data-size="default"] {
+  width: 2rem;
+  height: 1.15rem;
+}
+[data-surface="display"] [data-slot="switch"][data-size="sm"] {
+  width: 1.5rem;
+  height: 0.875rem;
+}
+[data-surface="display"] [data-slot="switch"]::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: max(100%, 56px);
+  height: 56px;
+  transform: translate(-50%, -50%);
+}
+
+/* A row leaving or joining its list (#693), wrapped by MovingRow: the outer box's grid row collapses or grows, and the
+   inner box, which has no minimum height of its own, clips the row. The keyframes are with the celebrations', above.
+   The one column may shrink below the row's content: a grid item is otherwise as wide as its longest unwrapped text, so
+   a chore with a long title, which stays marked entering for as long as it's shown, grew past its column (#1108). */
+.row-leave,
+.row-enter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.row-leave > *,
+.row-enter > * {
+  min-height: 0;
+}
+.row-leave {
+  pointer-events: none;
+  animation: row-leave 0.9s var(--motion-ease) both;
+}
+.row-leave > * {
+  animation: row-leave-clip 0.9s linear both;
+}
+.row-enter {
+  animation: row-enter 0.3s var(--motion-ease) both;
+}
+.row-enter > * {
+  animation: row-enter-clip 0.3s linear both;
+}
+
+/* A text field on a touch screen shows its focus by its border alone, in the ring token's colour that shadcn's
+   focus-visible:border-ring already gives it, with the caret and the keyboard: no phone's own fields draw a ring, and
+   iOS matches every focused text field to :focus-visible, so shadcn's 3px ring showed on every tap (#1590). WCAG 2.4.7
+   is met by the border (docs/accessibility.md). Controls keep their rings, and a field marked invalid its red one.
+   NOTE: unlayered, so it outranks the utilities layer, where the ring utilities set --tw-ring-shadow. */
+@media (pointer: coarse) {
+  input:focus-visible:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="color"],
+      [type="file"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [aria-invalid="true"]
+    ),
+  textarea:focus-visible:not([aria-invalid="true"]),
+  [data-slot="input-group"]:has([data-slot="input-group-control"]:focus-visible):not(
+      :has([aria-invalid="true"])
+    ) {
+    --tw-ring-shadow: 0 0 #0000;
+  }
+}
+
+/* In the iOS app a sheet floating at the screen's foot curves with the display's corners (#1641): its bottom corners
+   are the display's radius less the sheet's inset, the radius the app reports (--screen-radius, PhoneBar). Unlayered,
+   so it wins over the drawer's own rounded-4xl utility; its content's rounded-[inherit] follows. */
+html[data-screen-radius] [data-slot="drawer-popup"][data-swipe-direction="down"] {
+  border-bottom-left-radius: calc(var(--screen-radius) - var(--drawer-inset, 0px));
+  border-bottom-right-radius: calc(var(--screen-radius) - var(--drawer-inset, 0px));
+}
+
+/* Home's grid (DASH-2, #1799; docs/decisions/1797-dashboard-layout.md). One scale sizes everything on Home together
+   through `zoom`: the rows, the gaps, the cards, and their type, multiplying with a display's text size, since that
+   sizes the rem the rows are in. A zoomed box with no width of its own lays out at its container's width divided by
+   the zoom, so the 12 columns, each `minmax(0, 1fr)`, always fit the width: a larger scale makes them narrower and the
+   text in them larger, and never scrolls the page sideways. The grid is a size container, so the stack below decides
+   on Home's own width, after the zoom and the app's sidebar, rather than the window's.
+   - Stacked, the default: one column in reading order (the page's order), each card its natural height.
+   - The grid: in the app from 48rem of Home's own width (Tailwind's md), and on a display in landscape; a display in
+     portrait stacks, as it stood its cards in one column before. Rows are 5rem; each card spans its layout's place,
+     fills it, and keeps its content inside: a body taller than its box scrolls inside on touch (no scroll bar), with a
+     quiet fade at the foot where it's cut, and room under its last line to scroll it clear of the fade. */
+@layer components {
+  .home-grid {
+    container-type: inline-size;
+    zoom: var(--home-scale, 1);
+  }
+  .home-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  @container (min-width: 48rem) {
+    .home-grid[data-grid="app"] .home-cards {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-auto-rows: 5rem;
+    }
+    .home-grid[data-grid="app"] .home-cell {
+      grid-column: var(--home-column) / span var(--home-width);
+      grid-row: var(--home-row) / span var(--home-height);
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .home-grid[data-grid="app"] .home-cell > section,
+    .home-grid[data-grid="app"] .home-cell > [inert] > section {
+      flex: 1 1 0;
+      min-height: 0;
+    }
+    .home-grid[data-grid="app"] .home-body {
+      flex: 1 1 0;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+      padding-bottom: 1.5rem;
+      mask-image: linear-gradient(to bottom, black calc(100% - 1.5rem), transparent);
+    }
+    .home-grid[data-grid="app"] .home-bleed {
+      flex: 1 1 0;
+      min-height: 0;
+    }
+    .home-grid[data-grid="app"] .home-fill {
+      aspect-ratio: auto;
+      max-height: none;
+      height: 100%;
+    }
+  }
+  [data-orientation="landscape"] .home-grid[data-grid="display"] .home-cards {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-rows: 5rem;
+  }
+  [data-orientation="landscape"] .home-grid[data-grid="display"] .home-cell {
+    grid-column: var(--home-column) / span var(--home-width);
+    grid-row: var(--home-row) / span var(--home-height);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  [data-orientation="landscape"] .home-grid[data-grid="display"] .home-cell > section,
+  [data-orientation="landscape"] .home-grid[data-grid="display"] .home-cell > [inert] > section {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  [data-orientation="landscape"] .home-grid[data-grid="display"] .home-body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding-bottom: 1.5rem;
+    mask-image: linear-gradient(to bottom, black calc(100% - 1.5rem), transparent);
+  }
+  [data-orientation="landscape"] .home-grid[data-grid="display"] .home-bleed {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  [data-orientation="landscape"] .home-grid[data-grid="display"] .home-fill {
+    aspect-ratio: auto;
+    max-height: none;
+    height: 100%;
+  }
+  .home-body::-webkit-scrollbar {
+    display: none;
+  }
+}

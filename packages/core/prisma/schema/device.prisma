@@ -1,0 +1,81 @@
+// device.prisma: paired displays, their pairing codes, and PIN elevations. A display is its own principal with a
+// long-lived token; an elevation lends it a member's permissions for a few minutes.
+
+model Device {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  name             String
+  // SHA-256 of the 256-bit device token. The token is random, not a password, so a fast hash is enough.
+  // Null between approval and the display's first poll.
+  tokenHash        String?      @unique @map("token_hash")
+  pairedAt         DateTime     @map("paired_at") @db.Timestamptz(3)
+  pairedByMemberId String       @map("paired_by_member_id") @db.Uuid
+  // Restrict (the default): members are deactivated, never deleted, so this never blocks.
+  pairedBy         Member       @relation(fields: [pairedByMemberId], references: [id])
+  // Updated at most once a minute, so a busy display doesn't write on every request.
+  lastSeenAt       DateTime?    @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt        DateTime?    @map("revoked_at") @db.Timestamptz(3)
+  orientation      Orientation  @default(auto)
+  defaultView      String       @default("week") @map("default_view")
+  // Zod-validated DeviceSettings (packages/shared/src/api/devices.ts): no-PIN actions, visible members, font scale;
+  // the night schedule (#62) and screensaver (M6) join it.
+  settings         Json         @default("{}")
+  // The screen's size in device pixels, as the display last reported it when it loaded; null until it has. The
+  // largest unrevoked display's long edge sizes new photo renditions (photos/display-size.ts). A CHECK keeps the two
+  // set together and within the bounds the API accepts.
+  screenWidth      Int?         @map("screen_width")
+  screenHeight     Int?         @map("screen_height")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  pairingCode      PairingCode?
+  elevation        DeviceElevation?
+
+  @@map("device")
+}
+
+// An active PIN elevation (DSP-4): one per display; a new PIN replaces it. Rows past expires_at are dead and are
+// replaced or deleted on the next elevation or lock; nothing reads them.
+model DeviceElevation {
+  deviceId  String   @id @map("device_id") @db.Uuid
+  device    Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  memberId  String   @map("member_id") @db.Uuid
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("device_elevation")
+}
+
+model PairingCode {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  // 6 characters from an alphabet without look-alikes (no 0/O, 1/I/L).
+  code               String   @unique
+  // SHA-256 of a nonce only the requesting display holds, so seeing the code on screen isn't enough to claim the device.
+  clientNonceHash    String   @map("client_nonce_hash")
+  // The display's viewport width when it asked, so approval can pick its default view (Schedule under 1400 px).
+  viewportWidth      Int?     @map("viewport_width")
+  // Whether the request's user agent named Lantern Display, the Google TV app, so approval starts the display in No
+  // touch. Only this answer is kept, never the user agent, which anyone can send.
+  tvApp              Boolean  @default(false) @map("tv_app")
+  expiresAt          DateTime @map("expires_at") @db.Timestamptz(3)
+  approvedByMemberId String?  @map("approved_by_member_id") @db.Uuid
+  approvedBy         Member?  @relation(fields: [approvedByMemberId], references: [id], onDelete: SetNull)
+  // Set on approval; the display's next poll receives the token, and the code row is deleted.
+  deviceId           String?  @unique @map("device_id") @db.Uuid
+  // Revoking or deleting the device before its first poll takes the pending code with it.
+  device             Device?  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("pairing_code")
+}
+
+enum Orientation {
+  landscape
+  portrait
+  // Follow the screen (the default): a rotated screen reports portrait on its own.
+  auto
+
+  @@map("orientation")
+}

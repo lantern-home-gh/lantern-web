@@ -1,0 +1,389 @@
+// budget.prisma: the budget: each adult's plan by category, the household's categories and merchants, transactions
+// and the shares that say whose budget each part counts in, repayments between adults, and monthly repeats.
+
+// Amounts are integer minor units (cents, pence) in the household's one currency (`budgetCurrency` in its settings),
+// as bigint, so sums are exact; the client formats them through Intl (docs/decisions/1222-budget.md). Only the adult
+// a budget belongs to, and those they share it with, read its rows in the app; every read goes through budgetAccess.
+
+/// Whether a category holds money coming in or going out (BUD-2).
+enum BudgetCategoryKind {
+  income
+  expense
+
+  @@map("budget_category_kind")
+}
+
+/// Where a transaction came from (BUD-3): typed in, a bank's CSV (M14), a receipt the AI read (M14), or a repeat's
+/// monthly copy.
+enum BudgetEntrySource {
+  typed
+  csv
+  receipt
+  repeat
+
+  @@map("budget_entry_source")
+}
+
+/// An adult's own budget, made the first time they open it (BUD-1). Private unless shared through its viewers.
+model Budget {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  // One per member; Cascade, though members are deactivated rather than deleted.
+  memberId  String         @unique @map("member_id") @db.Uuid
+  member    Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  viewers   BudgetViewer[]
+  plans     BudgetPlan[]
+
+  @@map("budget")
+}
+
+/// An adult a budget is shared with, read only (BUD-1). A viewer who stops being an active adult loses the view when
+/// read, not by deleting this row, so the share comes back if they do.
+model BudgetViewer {
+  budgetId  String   @map("budget_id") @db.Uuid
+  budget    Budget   @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  memberId  String   @map("member_id") @db.Uuid
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([budgetId, memberId])
+  @@index([memberId])
+  @@map("budget_viewer")
+}
+
+/// One of the household's categories, shared by every budget so a split share can be filed in either (BUD-2). One with
+/// transactions is archived, never deleted.
+model BudgetCategory {
+  id         String               @id @default(uuid(7)) @db.Uuid
+  kind       BudgetCategoryKind
+  name       String               @db.VarChar(60)
+  emoji      String?              @db.VarChar(16)
+  /// A key of BUDGET_ICONS (@app/shared), shown beside the name; null for the default tag (#1721).
+  icon       String?              @db.VarChar(32)
+  sortOrder  Int                  @default(0) @map("sort_order")
+  /// Whether the charts that compare categories draw it (BUD-6, #1820); rent or a mortgage, many times any other
+  /// category, starts left out. Totals, tables, and figures count it either way.
+  inCharts   Boolean              @default(true) @map("in_charts")
+  archivedAt DateTime?            @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+  plans      BudgetPlan[]
+  shares     BudgetShare[]
+  entryParts BudgetEntryPart[]
+  merchants  BudgetMerchantPart[]
+
+  @@index([kind, sortOrder])
+  @@map("budget_category")
+}
+
+/// An adult's planned amount for a category (BUD-2): every month when `month` is null, or one month only, which
+/// overrides it for that month.
+model BudgetPlan {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  budgetId   String         @map("budget_id") @db.Uuid
+  budget     Budget         @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  // Restrict: a category with a plan is archived, not deleted.
+  categoryId String         @map("category_id") @db.Uuid
+  category   BudgetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  // The month's first day (a CHECK in the migration); null for every month.
+  month      DateTime?      @db.Date
+  // Minor units, zero or more (a CHECK).
+  amount     BigInt
+  // The arithmetic as typed (`12.93+100/12`), shown again for editing; null when a plain number was typed.
+  expression String?        @db.VarChar(200)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Hand-edited to NULLS NOT DISTINCT in the migration, so a category has one every-month plan per budget.
+  @@unique([budgetId, categoryId, month])
+  @@map("budget_plan")
+}
+
+/// A transaction (BUD-3): what was paid or received, by whom, and when. Its shares say whose budget each part counts
+/// in; one that isn't split has one share, the payer's.
+model BudgetEntry {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  // A day on the household's clock.
+  date           DateTime          @db.Date
+  // The total in minor units; a refund is negative (non-zero, a CHECK). The shares add up to it.
+  amount         BigInt
+  // As the bank, the receipt, or the person wrote it, kept whatever merchant it's filed with (BUD-9).
+  payee          String?           @db.VarChar(200)
+  // The household's merchant it was with; Restrict, since merchants are archived rather than deleted while named.
+  merchantId     String?           @map("merchant_id") @db.Uuid
+  merchant       BudgetMerchant?   @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  note           String?           @db.VarChar(1000)
+  paidByMemberId String            @map("paid_by_member_id") @db.Uuid
+  paidBy         Member            @relation("BudgetEntryPaidBy", fields: [paidByMemberId], references: [id], onDelete: Cascade)
+  source         BudgetEntrySource @default(typed)
+  // The repeat this is a month's copy of; its id is derived from the repeat and the month, so it's added once.
+  repeatId       String?           @map("repeat_id") @db.Uuid
+  repeat         BudgetRepeat?     @relation(fields: [repeatId], references: [id], onDelete: SetNull)
+  // The statement import that added it (BUD-7); undoing the import deletes it outright.
+  importId       String?           @map("import_id") @db.Uuid
+  fromImport     BudgetImport?     @relation(fields: [importId], references: [id], onDelete: Cascade)
+  // An imported line's SHA-256, of its account, day, amount, payee, note, and place among identical lines in its file,
+  // so importing the same lines again adds nothing (BUD-7). A deleted transaction keeps it until the purge, so a line
+  // deleted on purpose isn't brought back by the next file.
+  duplicateKey   String?           @unique @map("duplicate_key") @db.Char(64)
+  // The receipt under `receipts/`: one an AI import read, kept when its spending was applied, or one its payer
+  // uploaded (BUD-8); null for none.
+  receiptFile    String?           @map("receipt_file") @db.VarChar(60)
+  deletedAt      DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  parts          BudgetEntryPart[]
+  shares         BudgetShare[]
+  // Paid back (BUD-10): the expenses this income pays back, and the incomes paying this expense back.
+  tiesAsIncome   BudgetTie[]       @relation("BudgetTieIncome")
+  tiesAsExpense  BudgetTie[]       @relation("BudgetTieExpense")
+  // Receipts read by the AI for this transaction (BUD-8, #2039), whose suggestions its editor offers.
+  receiptReads   AiImport[]
+
+  @@index([paidByMemberId, date])
+  @@index([importId])
+  @@index([merchantId])
+  @@map("budget_entry")
+}
+
+/// An income tied to an expense it pays back (BUD-10), both the same adult's. Many to many, but every tie has an end
+/// with no other tie, which the write checks (docs/decisions/1990-paid-back-several.md). The amount a tie nets is worked
+/// out when read, never stored: ties at the same transaction take from it in the order they were made.
+model BudgetTie {
+  id        String      @id @default(uuid(7)) @db.Uuid
+  incomeId  String      @map("income_id") @db.Uuid
+  income    BudgetEntry @relation("BudgetTieIncome", fields: [incomeId], references: [id], onDelete: Cascade)
+  expenseId String      @map("expense_id") @db.Uuid
+  expense   BudgetEntry @relation("BudgetTieExpense", fields: [expenseId], references: [id], onDelete: Cascade)
+  // The order ties at one transaction take from it, with the id after it.
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([incomeId, expenseId])
+  @@index([expenseId])
+  @@map("budget_tie")
+}
+
+/// A bill's total in one category (BUD-9): the payer's filing, the parts adding up to the transaction's total. Most
+/// transactions have one; a bill across categories ("Costco · Groceries £160, Household £40") has one per category,
+/// each split between adults on its own.
+model BudgetEntryPart {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  entryId    String         @map("entry_id") @db.Uuid
+  entry      BudgetEntry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  // From 0, in the order the bill lists them.
+  position   Int
+  // Restrict: a category with transactions is archived, not deleted.
+  categoryId String         @map("category_id") @db.Uuid
+  category   BudgetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  // Minor units, with the total's sign (a CHECK keeps it non-zero).
+  amount     BigInt
+  shares     BudgetShare[]
+
+  @@unique([entryId, position])
+  @@index([categoryId])
+  @@map("budget_entry_part")
+}
+
+/// One adult's share of one part of a transaction (BUD-4, BUD-9), filed under their own category. The payer's share of
+/// a part is what's left of it after everyone else's.
+model BudgetShare {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  entryId         String          @map("entry_id") @db.Uuid
+  entry           BudgetEntry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  partId          String          @map("part_id") @db.Uuid
+  part            BudgetEntryPart @relation(fields: [partId], references: [id], onDelete: Cascade)
+  memberId        String         @map("member_id") @db.Uuid
+  member          Member         @relation("BudgetShareMember", fields: [memberId], references: [id], onDelete: Cascade)
+  categoryId      String         @map("category_id") @db.Uuid
+  category        BudgetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  // Minor units, with the total's sign.
+  amount          BigInt
+  // Who put it in this budget: the member themselves, or the payer who split it with them.
+  addedByMemberId String         @map("added_by_member_id") @db.Uuid
+  addedBy         Member         @relation("BudgetShareAddedBy", fields: [addedByMemberId], references: [id], onDelete: Cascade)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([partId, memberId])
+  @@index([entryId])
+  @@index([memberId])
+  @@map("budget_share")
+}
+
+/// A repayment from one adult to another (BUD-5): it lowers their balance and counts as neither spending nor income.
+model BudgetSettlement {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  fromMemberId String    @map("from_member_id") @db.Uuid
+  fromMember   Member    @relation("BudgetSettlementFrom", fields: [fromMemberId], references: [id], onDelete: Cascade)
+  // Someone else (a CHECK).
+  toMemberId   String    @map("to_member_id") @db.Uuid
+  toMember     Member    @relation("BudgetSettlementTo", fields: [toMemberId], references: [id], onDelete: Cascade)
+  // Minor units, above zero (a CHECK).
+  amount       BigInt
+  date         DateTime  @db.Date
+  note         String?   @db.VarChar(1000)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([fromMemberId, toMemberId])
+  @@map("budget_settlement")
+}
+
+/// A transaction that comes round monthly (BUD-3), such as rent or a salary: the worker adds each month's copy once.
+/// Changing a copy leaves the repeat and the other copies alone.
+model BudgetRepeat {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  // Whose it is: the payer of every copy.
+  memberId   String        @map("member_id") @db.Uuid
+  member     Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  // 1 to 31 (a CHECK); a shorter month takes its last day.
+  dayOfMonth Int           @map("day_of_month")
+  // The copy's fields and shares, as the transactions API writes them.
+  entry      Json
+  // The month whose copy is added next, its first day (a CHECK): moved on as each copy is added, so a copy deleted
+  // or purged is never added again.
+  nextMonth  DateTime      @map("next_month") @db.Date
+  active     Boolean       @default(true)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  entries    BudgetEntry[]
+
+  @@index([memberId])
+  @@map("budget_repeat")
+}
+
+/// A bank account an adult imports statements from (BUD-7): its name and the column mapping chosen for its CSV export,
+/// kept so the next file from the same bank maps itself.
+model BudgetAccount {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  memberId  String         @map("member_id") @db.Uuid
+  member    Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  name      String         @db.VarChar(60)
+  // statementMappingSchema's shape (@app/shared), checked when written and when read.
+  mapping   Json
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  imports   BudgetImport[]
+
+  @@unique([memberId, name])
+  @@map("budget_account")
+}
+
+/// One statement file imported into an account (BUD-7): who imported it, the file's name, and what it added. Undoing
+/// it deletes the transactions it added and keeps this row, marked undone, in the list of past imports.
+model BudgetImport {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  accountId String        @map("account_id") @db.Uuid
+  account   BudgetAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  memberId  String        @map("member_id") @db.Uuid
+  member    Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  fileName  String        @map("file_name") @db.VarChar(255)
+  // The lines added, and those skipped as imported before: { "added": n, "skipped": n }.
+  counts    Json
+  undoneAt  DateTime?     @map("undone_at") @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  entries   BudgetEntry[]
+
+  @@index([memberId, createdAt])
+  @@map("budget_import")
+}
+
+/// How a merchant's alias matches a payee (BUD-9): its normalized text exactly, its words anywhere (ignoring case and
+/// accents), or a regular expression, which RE2 matches.
+enum BudgetMerchantAliasKind {
+  exact
+  contains
+  regex
+
+  @@map("budget_merchant_alias_kind")
+}
+
+/// One of the household's merchants (BUD-9), shared by every adult like the categories: who a transaction was with,
+/// so "COSTCO WHSE #0456" and "COSTCO BATH" are both Costco. Archived, never deleted by a person; the purge removes an
+/// archived one no transaction names after 30 days, so whether anyone's transaction names it is never told.
+model BudgetMerchant {
+  id          String                     @id @default(uuid(7)) @db.Uuid
+  name        String                     @db.VarChar(80)
+  // The name lowercased, unique, so names differ ignoring case, archived ones included.
+  nameKey     String                     @unique @map("name_key") @db.VarChar(80)
+  archivedAt  DateTime?                  @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  aliases     BudgetMerchantAlias[]
+  parts       BudgetMerchantPart[]
+  preferences BudgetMerchantPreference[]
+  entries     BudgetEntry[]
+  pairsA      BudgetMerchantPair[]       @relation("BudgetMerchantPairA")
+  pairsB      BudgetMerchantPair[]       @relation("BudgetMerchantPairB")
+
+  @@map("budget_merchant")
+}
+
+/// A payee text that names a merchant (BUD-9): an exact normalized text, typed or learned from a payee someone
+/// confirmed, or a pattern. One text names one merchant. A learned alias matches for everyone but is listed only to
+/// the adult who taught it, since a bank's text can say where someone shops.
+model BudgetMerchantAlias {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  merchantId      String                  @map("merchant_id") @db.Uuid
+  merchant        BudgetMerchant          @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  kind            BudgetMerchantAliasKind
+  pattern         String                  @db.VarChar(200)
+  // Breaks ties between patterns of the same length, lower first: a payee rule's place in its adult's order.
+  rank            Int                     @default(0)
+  // Kept by confirming or picking a merchant for a payee, rather than typed.
+  learned         Boolean                 @default(false)
+  addedByMemberId String                  @map("added_by_member_id") @db.Uuid
+  addedBy         Member                  @relation("BudgetMerchantAliasAddedBy", fields: [addedByMemberId], references: [id], onDelete: Cascade)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([kind, pattern])
+  @@index([merchantId])
+  @@map("budget_merchant_alias")
+}
+
+/// A merchant's standing proportion for one category (BUD-9): a new bill from it starts its parts from these. Every
+/// part of one merchant is the same kind, and they add up to 10,000 basis points.
+model BudgetMerchantPart {
+  merchantId String         @map("merchant_id") @db.Uuid
+  merchant   BudgetMerchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  // Restrict: a category a merchant files under is archived, not deleted.
+  categoryId String         @map("category_id") @db.Uuid
+  category   BudgetCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  // Basis points, 1 to 10,000 (a CHECK).
+  share      Int
+
+  @@id([merchantId, categoryId])
+  @@map("budget_merchant_part")
+}
+
+/// An adult's own setting for a merchant (BUD-9): who they split its bills with, nobody else's to see.
+model BudgetMerchantPreference {
+  merchantId String         @map("merchant_id") @db.Uuid
+  merchant   BudgetMerchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  memberId   String         @map("member_id") @db.Uuid
+  member     Member         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  // The split as a share of any amount, budgetMerchantSplitSchema's shape: the mode and the other adults; null for none.
+  split      Json?
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([merchantId, memberId])
+  @@index([memberId])
+  @@map("budget_merchant_preference")
+}
+
+/// Two merchants an adult said aren't the same (BUD-9), so they aren't offered as a merge again; `merchant_a_id` is
+/// the lower id (a CHECK).
+model BudgetMerchantPair {
+  merchantAId      String         @map("merchant_a_id") @db.Uuid
+  merchantA        BudgetMerchant @relation("BudgetMerchantPairA", fields: [merchantAId], references: [id], onDelete: Cascade)
+  merchantBId      String         @map("merchant_b_id") @db.Uuid
+  merchantB        BudgetMerchant @relation("BudgetMerchantPairB", fields: [merchantBId], references: [id], onDelete: Cascade)
+  markedByMemberId String         @map("marked_by_member_id") @db.Uuid
+  markedBy         Member         @relation("BudgetMerchantPairMarkedBy", fields: [markedByMemberId], references: [id], onDelete: Cascade)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([merchantAId, merchantBId])
+  @@map("budget_merchant_pair")
+}

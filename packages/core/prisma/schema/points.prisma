@@ -1,0 +1,40 @@
+// points.prisma: the points ledger: every change to a member's points, appended and never changed, so a balance is the
+// sum of a member's entries.
+
+/// Why points changed (RWD-1, RWD-2).
+enum PointReason {
+  chore
+  routine
+  habit
+  todo
+  bonus
+  penalty
+  redemption
+  reversal
+  adjustment
+
+  @@map("point_reason")
+}
+
+/// A change to a member's points: append-only, so a migration's trigger refuses updates and deletes. A balance is a
+/// sum, never a stored total (RWD-2).
+model PointEntry {
+  id        String      @id @default(uuid(7)) @db.Uuid
+  // Restrict: members are deactivated rather than deleted, and the ledger is their history.
+  memberId  String      @map("member_id") @db.Uuid
+  member    Member      @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  // Never zero; negative for a penalty, a redemption, or a reversal, which may take a balance below zero.
+  delta     Int
+  reason    PointReason
+  // What it was for: a chore occurrence, a routine run, a habit's day, a to-do, a redemption; none for a bonus or a
+  // penalty.
+  refType   String?     @map("ref_type") @db.VarChar(32)
+  refId     String?     @map("ref_id") @db.VarChar(64)
+  note      String?     @db.VarChar(200)
+  // Who wrote it, as audit rows name principals (`user:<id>`, `device:<id>`).
+  createdBy String      @map("created_by") @db.VarChar(80)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([memberId, createdAt])
+  @@map("point_entry")
+}

@@ -1,0 +1,4 @@
+// schema.prisma: a Prisma schema with a header.
+generator client {
+  provider = "prisma-client"
+}

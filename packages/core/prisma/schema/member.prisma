@@ -1,0 +1,146 @@
+// member.prisma: the people in the household and their PINs (SPEC Section 5). A member is a person on the calendar;
+// a login (User, auth.prisma) is optional and belongs to at most one member.
+
+model Member {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  name        String
+  // One of the 12 palette entries (SPEC Section 8.12); the colours themselves live in design-tokens.ts.
+  color       MemberColor
+  // One emoji. M6 adds a photo avatar, M8 a buddy (THM-3).
+  avatarEmoji String?     @map("avatar_emoji")
+  /// An original buddy avatar from Lantern's built-in set (BUDDIES in @app/shared), shown after a photo and before the
+  /// emoji or initial (THM-3); null for none.
+  buddyId     String?     @map("buddy_id") @db.VarChar(20)
+  // A photo avatar: a picture copied from the library (PHO-1), shown before the emoji or initial; SetNull, though a
+  // picture goes only once nothing uses it.
+  avatarPhotoId String?   @map("avatar_photo_id") @db.Uuid
+  avatarPhoto   Photo?    @relation("MemberAvatar", fields: [avatarPhotoId], references: [id], onDelete: SetNull)
+  role        MemberRole
+  // A calendar date, no time zone: a birthday is the same day everywhere.
+  birthday    DateTime?   @db.Date
+  // The member's own login, if any. One login per member and one member per login. Deleting the login leaves the
+  // member, who keeps their history.
+  userId      String?     @unique @map("user_id")
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sortOrder   Int         @default(0) @map("sort_order")
+  // Members are deactivated, never deleted: a deactivated member disappears from pickers and columns but keeps their
+  // history (docs/decisions/42-setup-api.md).
+  active      Boolean     @default(true)
+  /// Where the member is in their first run (SET-6, SET-7): the welcome still to come, the Getting started card on
+  /// Home, or done. Kept per member, not per login or device, so it follows the person everywhere and survives a login
+  /// given again (docs/decisions/1317-onboarding.md). Members with a login when this shipped start done; everyone
+  /// added since starts at the welcome, which they meet once they're given a login.
+  onboarding  OnboardingStage @default(welcome)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  pin         MemberPin?
+  // calendar.prisma: the calendars this member is a default member of, the events they are on, and the keyword rules
+  // that name them.
+  calendarDefaults CalendarDefaultMember[]
+  events           EventMember[]
+  memberRules      MemberRuleMember[]
+  // The countdowns they are on, and the ones to their birthday (CAL-10, MEM-3).
+  countdowns         CountdownMember[]
+  birthdayCountdowns Countdown[]       @relation("CountdownBirthday")
+  // The outbound feeds they are in, and the ones they made (CAL-12).
+  outboundFeeds        OutboundFeedMember[]
+  outboundFeedsCreated OutboundFeed[]       @relation("OutboundFeedCreator")
+  // list.prisma: the list items that are for them (LST-2).
+  listItems            ListItemAssignee[]
+  // The to-dos they checked off (LST-8).
+  listItemsChecked     ListItem[]           @relation("ListItemCheckedBy")
+  listItemComments     ListItemComment[]
+  recipesCreated       Recipe[]
+  recipeCooks          RecipeCook[]
+  recipeRatings        RecipeRating[]
+  mealEntries          MealEntryMember[]
+  // device.prisma: the displays this member paired, and the pairing codes they approved.
+  devicesPaired        Device[]
+  pairingCodesApproved PairingCode[]
+  deviceElevations     DeviceElevation[]
+  // dashboard.prisma: their own arrangement of Home's cards (DASH-2), if they have made one.
+  dashboard            MemberDashboard?
+  // chore.prisma: the chores they're an assignee of (CHR-1), and what they did.
+  choreAssignments     ChoreAssignee[]
+  choreCompletions     ChoreCompletion[]
+  // points.prisma: their points ledger (RWD-2).
+  pointEntries         PointEntry[]
+  // routine.prisma: their routines (CHR-5).
+  routines             Routine[]
+  // habit.prisma: their habits (RWD-6).
+  habits               Habit[]
+  // reward.prisma: the rewards that are for them (RWD-3), and the one they're saving for (RWD-5).
+  rewards              RewardMember[]
+  savingsGoal          SavingsGoal?
+  // redemption.prisma: the rewards they asked for (RWD-4), and the requests they decided.
+  redemptions          Redemption[]         @relation("RedemptionMember")
+  redemptionsDecided   Redemption[]         @relation("RedemptionDecider")
+  // budget.prisma: their own budget (BUD-1), the budgets shared with them, what they paid, the shares in their budget
+  // and those they put in others', their repayments either way, and their repeats.
+  budget               Budget?
+  budgetViews          BudgetViewer[]
+  budgetEntriesPaid    BudgetEntry[]        @relation("BudgetEntryPaidBy")
+  budgetShares         BudgetShare[]        @relation("BudgetShareMember")
+  budgetSharesAdded    BudgetShare[]        @relation("BudgetShareAddedBy")
+  settlementsPaid      BudgetSettlement[]   @relation("BudgetSettlementFrom")
+  settlementsReceived  BudgetSettlement[]   @relation("BudgetSettlementTo")
+  budgetRepeats        BudgetRepeat[]
+  budgetAccounts       BudgetAccount[]
+  budgetImports        BudgetImport[]
+  budgetMerchantAliases BudgetMerchantAlias[] @relation("BudgetMerchantAliasAddedBy")
+  budgetMerchantPrefs  BudgetMerchantPreference[]
+  budgetMerchantPairs  BudgetMerchantPair[] @relation("BudgetMerchantPairMarkedBy")
+
+  @@index([active, sortOrder])
+  @@map("member")
+}
+
+model MemberPin {
+  memberId       String    @id @map("member_id") @db.Uuid
+  member         Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  // scrypt with a per-PIN salt (packages/core/src/members/pin.ts). A short PIN is guessable offline whatever the hash;
+  // the lockout below and rate limiting are the real protection (SPEC Section 10).
+  pinHash        String    @map("pin_hash")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("member_pin")
+}
+
+enum MemberRole {
+  admin
+  adult
+  child
+  contributor
+
+  @@map("member_role")
+}
+
+/// A member's first run (SET-6, SET-7): `welcome` until the welcome closes, `checklist` while the Getting started card
+/// shows on Home, `done` once they skip, hide, or finish it. More → Getting started sets `welcome` again.
+enum OnboardingStage {
+  welcome
+  checklist
+  done
+
+  @@map("onboarding_stage")
+}
+
+enum MemberColor {
+  coral
+  tangerine
+  sunflower
+  lime
+  mint
+  teal
+  sky
+  periwinkle
+  lavender
+  orchid
+  rose
+  slate
+
+  @@map("member_color")
+}

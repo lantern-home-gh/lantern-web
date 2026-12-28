@@ -1,0 +1,178 @@
+// meal.prisma: meal planning: the planner's slots, entries, and template weeks, and the recipe box.
+// docs/decisions/234-meal-slots.md, 241-recipes.md, 244-meal-plan-api.md, 245-templates.md.
+
+/// What a slot is: the four defaults keep a kind, so their names are translated and tonight's dinner can be found;
+/// slots a household adds are `other`, and need a name.
+enum MealSlotKind {
+  breakfast
+  lunch
+  dinner
+  snack
+  other
+
+  @@map("meal_slot_kind")
+}
+
+/// A row of the week planner (MEAL-1). Slots are hidden, never deleted, because entries refer to them; a hidden
+/// slot's entries are kept but no reader uses them until it is shown again. A CHECK requires a name for `other`.
+model MealSlot {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  kind      MealSlotKind
+  /// Null shows the kind's translated name.
+  name      String?      @db.VarChar(40)
+  color     MemberColor
+  sortOrder Int          @map("sort_order")
+  visible   Boolean      @default(true)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  entries   MealEntry[]
+
+  @@map("meal_slot")
+}
+
+/// A recipe in the household's recipe box (MEAL-3). Ingredients are stored parsed (#221) with each line's text, and
+/// steps as `[{text, section?}]`; both are read through their schemas, so a malformed row degrades instead of failing.
+/// CHECKs keep servings within 1 to 100 and the times non-negative. Deleting is soft, since meal entries refer to it.
+model Recipe {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  title             String    @db.VarChar(200)
+  /// The page it came from, tracking parameters removed.
+  sourceUrl         String?   @map("source_url") @db.VarChar(2048)
+  servings          Int
+  yieldText         String?   @map("yield_text") @db.VarChar(100)
+  prepMinutes       Int?      @map("prep_minutes")
+  cookMinutes       Int?      @map("cook_minutes")
+  totalMinutes      Int?      @map("total_minutes")
+  ingredients       Json      @default("[]")
+  steps             Json      @default("[]")
+  /// Lowercase, each once.
+  tags              String[]  @default([])
+  favorite          Boolean   @default(false)
+  notes             String?   @db.VarChar(5000)
+  /// Its photo (#242); unlinked when the photo goes.
+  photoId           String?   @map("photo_id") @db.Uuid
+  photo             Photo?    @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  createdByMemberId String?   @map("created_by_member_id") @db.Uuid
+  createdBy         Member?   @relation(fields: [createdByMemberId], references: [id], onDelete: SetNull)
+  mealEntries       MealEntry[]
+  listItems         ListItemRecipe[]
+  cooks             RecipeCook[]
+  ratings           RecipeRating[]
+  importReads       RecipeImportRead[]
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([deletedAt, title])
+  @@map("recipe")
+}
+
+/// A day a recipe was made, from Made it on the recipe (MEAL-3, #343), with an optional note. "Last made" and "times
+/// made" also count planned days that have passed, a day counting once (packages/core/src/meals/history.ts). Removed
+/// with its recipe, when the purge deletes that.
+model RecipeCook {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  recipeId  String   @map("recipe_id") @db.Uuid
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  madeOn    DateTime @map("made_on") @db.Date
+  note      String?  @db.VarChar(500)
+  /// Who recorded it; the entry stays when the member is removed.
+  memberId  String?  @map("member_id") @db.Uuid
+  member    Member?  @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([recipeId, madeOn])
+  @@map("recipe_cook")
+}
+
+/// A member's own rating of a recipe, 1 to 5 stars (a CHECK holds the range), one per recipe and member (MEAL-3,
+/// #1804). The household's average is worked out when read, from active members' ratings only, so a deactivated
+/// member's are kept and count again once they're back (packages/core/src/meals/ratings.ts). Removed with its recipe.
+model RecipeRating {
+  recipeId  String   @map("recipe_id") @db.Uuid
+  recipe    Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  memberId  String   @map("member_id") @db.Uuid
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  stars     Int      @db.SmallInt
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([recipeId, memberId])
+  @@index([memberId])
+  @@map("recipe_rating")
+}
+
+/// One meal in the planner (MEAL-2): a recipe or free text, with notes and members, on a day in a slot. A cell holds
+/// any number. A CHECK requires exactly one of the recipe and the free text. Deleting is soft; a slot or recipe with
+/// entries can't be removed (both are hidden or soft-deleted instead). Readers use `visibleEntryWhere`.
+model MealEntry {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  date      DateTime          @db.Date
+  slotId    String            @map("slot_id") @db.Uuid
+  slot      MealSlot          @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  recipeId  String?           @map("recipe_id") @db.Uuid
+  recipe    Recipe?           @relation(fields: [recipeId], references: [id], onDelete: Restrict)
+  freeText  String?           @map("free_text") @db.VarChar(120)
+  notes     String?           @db.VarChar(500)
+  members   MealEntryMember[]
+  deletedAt DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([date, deletedAt])
+  @@map("meal_entry")
+}
+
+/// Who a meal is for.
+model MealEntryMember {
+  mealEntryId String    @map("meal_entry_id") @db.Uuid
+  mealEntry   MealEntry @relation(fields: [mealEntryId], references: [id], onDelete: Cascade)
+  memberId    String    @map("member_id") @db.Uuid
+  member      Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([mealEntryId, memberId])
+  @@map("meal_entry_member")
+}
+
+/// A saved week of meals to apply again (MEAL-8). Entries are `[{ dayOffset 0–6, slotId, recipeId? | freeText?,
+/// notes?, memberIds }]`, at most 100, read through their schema: one that no longer parses is skipped and logged.
+/// They refer to slots and recipes by id; applying skips whatever has gone or is hidden since.
+model MealTemplate {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String   @db.VarChar(60)
+  entries   Json     @default("[]")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("meal_template")
+}
+
+/// What an import from a link read (FB-5, #2027), kept 30 days so the first save can be compared with it and a
+/// correction reported (packages/core/src/meals/import-reads.ts). Purged after 30 days and left out of the export: a
+/// working copy for reports, not a household record.
+model RecipeImportRead {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  /// The link as the import kept it (`normalizeSourceUrl`).
+  link       String    @db.VarChar(2048)
+  /// Who imported it, as the hour's limit counts them (`importLimitKey`): matches manual entry's save to its import.
+  importer   String    @db.VarChar(120)
+  /// `imported` (a recipe was saved) or `no_recipe` (manual entry opened with what was found).
+  outcome    String    @db.VarChar(16)
+  /// The recipe once saved: an import's own, or the manual entry's; unlinked if it's purged.
+  recipeId   String?   @map("recipe_id") @db.Uuid
+  recipe     Recipe?   @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+  /// A post's caption as it was read, hashtags out (`captionRecipe`'s text); null for a page with recipe data.
+  caption    String?   @db.VarChar(5000)
+  /// What was read (`importReadSchema` in @app/shared).
+  read       Json
+  /// How the first save differed (`importCountsSchema`), once it's been compared.
+  counts     Json?
+  checkedAt  DateTime? @map("checked_at") @db.Timestamptz(3)
+  /// When a report of it was sent, so none goes twice.
+  reportedAt DateTime? @map("reported_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([recipeId])
+  @@index([link, importer])
+  @@index([createdAt])
+  @@map("recipe_import_read")
+}

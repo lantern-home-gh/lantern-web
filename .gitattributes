@@ -1,0 +1,14 @@
+# .gitattributes: store text files with LF line endings so checks and diffs behave the same on every OS.
+* text=auto eol=lf
+
+# iCalendar fixtures keep their CRLF line endings, as real feeds have them (RFC 5545); the parser must read them byte for byte.
+*.ics -text
+
+# Recipe pages keep their bytes as sites serve them (some aren't UTF-8, some carry a byte-order mark mid-file).
+packages/core/src/recipes/fixtures/** -text
+
+# Bank statement fixtures keep their bytes as banks write them: a byte order mark, Windows-1252, and CRLF (BUD-7).
+packages/core/src/budget/fixtures/** -text
+
+# Email fixtures keep their CRLF line endings, as mail travels (RFC 5322); the parser must read them byte for byte.
+*.eml -text

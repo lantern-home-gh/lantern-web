@@ -1,0 +1,48 @@
+#!/bin/sh
+# postinst: makes the machine a display: the kiosk's user, the server's address and the screen's rotation from the
+# debconf questions, the kiosk service on the first console at boot, and GRUB's never-blanking console.
+
+# NOTE: the kiosk isn't started on a first install: it takes over tty1, which may be the console the install is
+# running on, and its getty would go with the shell running apt. A restart starts it; an upgrade or a reconfigure
+# restarts it if it's running, so a new address takes effect at once.
+set -e
+. /usr/share/debconf/confmodule
+
+CONFIG=/etc/lantern-display/lantern.txt
+
+if [ "$1" = "configure" ]; then
+	systemd-sysusers lantern-display.conf
+
+	db_get lantern-display/server
+	server=$RET
+	db_get lantern-display/rotate
+	rotate=$RET
+	install -d -m 755 /etc/lantern-display
+	{
+		echo "# lantern.txt: where this Lantern display finds its server, and how far it turns its screen, in degrees"
+		echo "# (0, 90, 180, or 270), as the package asked. Change them with: sudo dpkg-reconfigure lantern-display"
+		echo "server=$server"
+		echo "rotate=$rotate"
+	} >"$CONFIG.new"
+	mv "$CONFIG.new" "$CONFIG"
+
+	# The kiosk owns the first console, and the machine boots to it. Enabling works in a chroot too, as the Pi image's
+	# build runs this.
+	systemctl enable lantern-display.service
+	systemctl disable getty@tty1.service || true
+	systemctl set-default graphical.target
+
+	if [ -f /etc/default/grub ] && command -v update-grub >/dev/null 2>&1; then
+		update-grub || true
+	fi
+
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload
+		systemctl try-restart lantern-display.service || true
+		if [ -z "$2" ]; then
+			echo "Lantern display installed: restart this machine to start it." >&2
+		fi
+	fi
+fi
+
+db_stop

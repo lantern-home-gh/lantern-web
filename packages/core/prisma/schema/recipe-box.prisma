@@ -1,0 +1,49 @@
+// recipe-box.prisma: importing a recipe box from Mealie or Tandoor: one row per import, which the worker runs, with
+// its progress.
+
+// See docs/decisions/934-stretch-scope.md.
+
+/// The service a box is copied from.
+enum RecipeBoxService {
+  mealie
+  tandoor
+
+  @@map("recipe_box_service")
+}
+
+/// Waiting for the worker, being read, finished, or stopped by the service's failure or an interrupted run.
+enum RecipeBoxImportStatus {
+  queued
+  running
+  done
+  failed
+
+  @@map("recipe_box_import_status")
+}
+
+/// One import of a box: a copy, so nothing stays linked. The token is encrypted with crypto.ts under
+/// `recipe-box-token` and cleared once the run ends; it is never in a response, the audit log, a notice, or the export.
+model RecipeBoxImport {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  service           RecipeBoxService
+  address           String                @db.VarChar(2048)
+  tokenEncrypted    String?               @map("token_encrypted")
+  /// The service's ids of the recipes chosen; null for every recipe in the box.
+  recipeIds         Json?                 @map("recipe_ids")
+  status            RecipeBoxImportStatus @default(queued)
+  /// The recipes to read, once the run knows; then how many were added, skipped as imported before, or unreadable.
+  total             Int                   @default(0)
+  imported          Int                   @default(0)
+  skipped           Int                   @default(0)
+  failed            Int                   @default(0)
+  /// Why the run stopped (RECIPE_BOX_ERROR_CODES); null otherwise.
+  errorCode         String?               @map("error_code") @db.VarChar(40)
+  /// Who started it, whom its recipes are added by: a Better Auth user id and their member.
+  startedByUserId   String                @map("started_by_user_id")
+  startedByMemberId String?               @map("started_by_member_id") @db.Uuid
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("recipe_box_import")
+}

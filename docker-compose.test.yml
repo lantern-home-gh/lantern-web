@@ -1,0 +1,187 @@
+# docker-compose.test.yml: the test stack, identical locally and in CI: a container that runs the checks, the services
+# the tests need (Postgres, a mail server, and browsers for the E2E tests), and the runtime image the E2E tests run
+# against. Run it with scripts/check-in-docker.sh, which also removes it afterwards. It removes the images it built by
+# their names, so a service given a `build:` here is added to its cleanup.
+
+# The runtime image under test, shared by the services that run its roles. migrate-first builds it; the others use it
+# by name and never pull it. They're in the e2e profile, which scripts/check-in-docker.sh enables only when the E2E
+# tests run, because building the image takes a while.
+x-app: &app
+  image: lantern-e2e:${COMPOSE_PROJECT_NAME:-local}
+  pull_policy: never
+  profiles: [e2e]
+  environment:
+    # The database the test Postgres creates when it starts (db, below).
+    DATABASE_URL: postgresql://app:app@db:5432/e2e
+    # The URL the E2E browser reaches the app at, which auth checks request origins against, and the auth secret.
+    # Test values; the stack is never exposed.
+    APP_BASE_URL: http://web:3000
+    APP_SECRET_KEY: e2e-only-not-a-secret-00000000000000000000
+    # A non-production environment (OPS-6), so the E2E tests can reach what prod hides: the components gallery, the
+    # environment banner, the demo seed.
+    APP_ENV: local
+    # The setup token (SET-4), fixed so the tests can complete first-run setup (e2e/setup.setup.ts). Test value.
+    APP_SETUP_TOKEN: e2e-setup-token-not-a-secret
+    # The test runner (the `test` service, reachable by that name through --use-aliases in check-in-docker.sh) may be
+    # fetched although it is a private address: the calendar subscription E2E serves its feed from there. Every other
+    # private address stays blocked (SPEC Section 9, SSRF).
+    APP_ALLOW_PRIVATE_FETCH: test
+  volumes:
+    # The app's data directory, where the migrate role writes its backups. The test service reads it.
+    - app-data:/data
+  networks: [tests]
+
+services:
+  # Runs scripts/run-checks.sh in the test image. The source is copied into the image instead of mounted, so the stack
+  # works with a remote Docker daemon (as in CI) and never writes to the checkout. check-in-docker.sh keeps the last
+  # test image built on the Docker host as lantern-test:warm, so the next build unpacks only its changed layers.
+  test:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: test
+    environment:
+      # Admin connection the integration harness uses to create a database per test file (test/integration/).
+      TEST_DATABASE_URL: postgresql://app:app@db:5432/postgres
+      # The browser server the E2E tests drive, and the app they point it at (playwright.config.ts).
+      PLAYWRIGHT_WS_ENDPOINT: ws://browsers:3000/
+      E2E_BASE_URL: http://web:3000
+      # The app's data directory, mounted below, and the version and SHA its image was built with (migrate-first).
+      E2E_DATA_DIR: /e2e-data
+      E2E_APP_VERSION: 0.0.0-e2e
+      E2E_APP_BUILD_SHA: e2e0000
+      # The app's APP_SETUP_TOKEN above, for the setup the tests run first (e2e/setup.setup.ts).
+      E2E_SETUP_TOKEN: e2e-setup-token-not-a-secret
+      # The test mailbox in greenmail (below), for the inbox's integration tests (EML-1): its IMAP server, and the login
+      # and password of its one user. Test values; the server is reachable only from this stack's network.
+      TEST_IMAP_HOST: greenmail
+      TEST_IMAP_PORT: "3143"
+      TEST_IMAP_USER: inbox@lantern.test
+      TEST_IMAP_PASSWORD: inbox-only-not-a-secret
+    volumes:
+      - app-data:/e2e-data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      greenmail:
+        condition: service_healthy
+      # Only in the e2e profile. Without it, the checks start without the browsers and the app.
+      browsers:
+        condition: service_healthy
+        required: false
+      web:
+        condition: service_healthy
+        required: false
+    networks: [tests]
+
+  # The migrate role on a new installation: the database is empty, so it skips the backup and applies every migration.
+  migrate-first:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: runtime
+      # Fixed values, so the image's layers stay cached between runs. The E2E tests check /healthz reports them.
+      args:
+        APP_VERSION: 0.0.0-e2e
+        APP_BUILD_SHA: e2e0000
+    command: [migrate]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The migrate role again, as at an upgrade: the database has tables now, so it backs them up first.
+  # e2e/migrate.spec.ts checks the backups the two runs left.
+  migrate:
+    <<: *app
+    command: [migrate]
+    depends_on:
+      migrate-first:
+        condition: service_completed_successfully
+
+  # The web role the E2E tests run against. No published port: the browsers and the tests reach it over the stack's
+  # network, as http://web:3000.
+  web:
+    <<: *app
+    command: [web]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, bun, /app/healthcheck.mjs]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
+  # Throwaway PostgreSQL for the integration and E2E tests: data on tmpfs, and durability turned off for speed. No
+  # published ports, so several stacks run side by side under different COMPOSE_PROJECT_NAMEs.
+  db:
+    image: postgres:18.6-trixie
+    environment:
+      POSTGRES_USER: app
+      # Test-only credential. The database is reachable only from this stack's network.
+      POSTGRES_PASSWORD: app
+      # Created on start for the E2E app. Not named app_test_*, because the integration harness drops those.
+      POSTGRES_DB: e2e
+    command: [postgres, -c, fsync=off, -c, synchronous_commit=off, -c, full_page_writes=off]
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      # Over TCP: while it initializes, Postgres listens only on its Unix socket, so a socket check passes too early.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, app, -d, postgres]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    networks: [tests]
+
+  # Browsers for the E2E tests: Playwright's server, at the same version as @playwright/test. The tests run in `test`
+  # and drive these browsers over a WebSocket; the browsers load the app from `web` over the stack's network. In the
+  # e2e profile, as the app is: its image is several gigabytes, which the other checks would unpack for nothing.
+  browsers:
+    profiles: [e2e]
+    build:
+      context: docker
+      dockerfile: playwright.Dockerfile
+    # Playwright recommends an init process, so browser processes that exit are reaped.
+    init: true
+    healthcheck:
+      # Healthy once the server accepts connections. The image has Node but not curl.
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('net').connect(3000, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    networks: [tests]
+
+  # A throwaway mail server for the inbox's integration tests (EML-1, SPEC Section 4): IMAP without TLS on 3143, with
+  # one user the tests log in as (TEST_IMAP_* above), and mail kept in memory. No published ports.
+  greenmail:
+    image: greenmail/standalone:2.1.14
+    environment:
+      # Replaces the image's own options, which turn authentication off: the tests check that a wrong password fails.
+      # Only IMAP: the tests put their messages in the mailbox with APPEND, so nothing needs SMTP. The login is the
+      # user's whole address.
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users.login=email
+        -Dgreenmail.users=inbox:inbox-only-not-a-secret@lantern.test
+    healthcheck:
+      # Healthy once something listens on 3143 (0C47 in hex, state 0A), read from the kernel's socket table: the image
+      # has neither curl nor bash, and the server starts in about a second.
+      test: [CMD-SHELL, "grep -q ':0C47 00000000:0000 0A' /proc/net/tcp"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
+    networks: [tests]
+
+volumes:
+  # The app's data directory, for one run: check-in-docker.sh removes it with the stack.
+  app-data:
+
+networks:
+  # No route out of the stack: tests never touch the live network (SPEC Section 13).
+  tests:
+    internal: true

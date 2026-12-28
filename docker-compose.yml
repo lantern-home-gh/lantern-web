@@ -1,0 +1,112 @@
+# docker-compose.yml: production stack for Lantern (amd64 and arm64): Postgres, migrate, the web server, and the
+# worker, all settings from .env (.env.example documents every variable).
+# Start:   docker compose up -d
+# Update:  docker compose pull && docker compose up -d
+# With AI: docker compose --profile ai up -d   (adds the optional local LLM)
+
+# Shared settings for the three roles of the Lantern image.
+x-lantern: &lantern
+  # The published image, ghcr.io/lantern-home-gh/lantern-web:latest, set in .env. It changes only when
+  # `docker compose pull` fetches a newer one. Without APP_IMAGE, Compose builds the image from this checkout instead.
+  image: ${APP_IMAGE:-lantern:local}
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: runtime
+  # All settings come from .env; every variable is documented in .env.example.
+  env_file: .env
+  environment:
+    # Built from the POSTGRES_* settings, so installers only set POSTGRES_PASSWORD, unless .env sets DATABASE_URL itself.
+    DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-lantern}:${POSTGRES_PASSWORD}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-lantern}}
+  volumes:
+    # Photos, backups (including database dumps), and exports. Back this directory up.
+    - ./data:/data
+
+services:
+  # PostgreSQL holds all structured data. Major upgrades need a dump and restore.
+  postgres:
+    image: postgres:18.6-trixie
+    restart: unless-stopped
+    environment:
+      # Used only when the data directory is empty: they create the database and user on first start.
+      POSTGRES_DB: ${POSTGRES_DB:-lantern}
+      POSTGRES_USER: ${POSTGRES_USER:-lantern}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    volumes:
+      # Postgres 18 images keep data in a versioned folder under this directory.
+      - ./postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while it initializes, Postgres listens only on its Unix socket, so a socket check passes too early.
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+
+  # Dumps the database into /data/backups and applies pending migrations (OPS-5), then stays up, healthy, so tools such
+  # as Arcane show the stack as running rather than partly (#1916).
+  migrate:
+    <<: *lantern
+    command: ["migrate", "--stay-up"]
+    # Back after a reboot, so the project keeps showing as running. A container whose attempt failed doesn't try again
+    # when restarted, so this can't loop writing pre-migrate dumps (docker/entrypoint.sh, migrate_and_stay_up).
+    restart: unless-stopped
+    # Healthy once it has backed up and migrated, which web and worker wait for. The start period covers the slowest
+    # pre-migrate dump of a large database; checks every 2 s meanwhile let web and worker start as soon as it's done.
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/lantern-migrate/ready"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 45m
+      start_interval: 2s
+    # Starts as root only to give the image's bun user the ./data directory, which Docker creates root-owned; the
+    # entrypoint then drops to bun before doing anything else (docker/entrypoint.sh).
+    user: root
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Web UI, API, live updates, and auth.
+  web:
+    <<: *lantern
+    command: ["web"]
+    restart: unless-stopped
+    # Put a TLS reverse proxy in front (docs/guide/reverse-proxy.md); HTTPS is required. APP_PUBLISH is the host address and
+    # port, APP_PORT the container's.
+    ports:
+      - "${APP_PUBLISH:-3000}:${APP_PORT:-3000}"
+    depends_on:
+      # Healthy only once its backup and migration have succeeded; a failed one never is, so these don't start.
+      migrate:
+        condition: service_healthy
+    # Marks the container unhealthy if the app stops answering /healthz.
+    healthcheck:
+      test: ["CMD", "bun", "/app/healthcheck.mjs"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  # Background jobs: feed polling, backups, photo processing, email, push, AI.
+  worker:
+    <<: *lantern
+    command: ["worker"]
+    restart: unless-stopped
+    depends_on:
+      # Healthy only once its backup and migration have succeeded; a failed one never is, so these don't start.
+      migrate:
+        condition: service_healthy
+
+  # Optional local model for Import with AI and meal ideas (AI-1). Starts only with the "ai" profile (--profile ai, or
+  # COMPOSE_PROFILES=ai in .env). Lantern reaches it at http://ollama:11434/v1 on the project's network; no port is
+  # published, so nothing outside the stack can use it (docs/guide/setup/ai.md).
+  ollama:
+    image: ollama/ollama:0.40.5
+    profiles: ["ai"]
+    restart: unless-stopped
+    volumes:
+      # Downloaded models persist here across restarts.
+      - ./ollama:/root/.ollama

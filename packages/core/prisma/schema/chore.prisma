@@ -1,0 +1,97 @@
+// chore.prisma: the household's chores, who does each, and what was done. Their occurrences aren't stored: the chore
+// engine works them out when read (packages/core/src/chores/schedule.ts); a completion or a skip is the one row each.
+
+/// Whether a chore's assignees take turns (CHR-1).
+enum ChoreRotation {
+  none
+  round_robin
+
+  @@map("chore_rotation")
+}
+
+/// What becomes of a time a chore was missed (CHR-4): owed until done, or let go.
+enum MissedPolicy {
+  rollover
+  expire
+
+  @@map("missed_policy")
+}
+
+/// A completion's state (CHR-1, RWD-1): done, waiting for an adult's approval, approved, or skipped.
+enum ChoreCompletionStatus {
+  done
+  pending_approval
+  approved
+  skipped
+
+  @@map("chore_completion_status")
+}
+
+/// A chore (CHR-1). Soft-deleted, as lists are; `active` off pauses it.
+model Chore {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  title             String          @db.VarChar(100)
+  emoji             String?
+  // An RRULE without DTSTART, from the engine's subset (`parseChoreRule`); null for a chore done once.
+  scheduleRrule     String?         @map("schedule_rrule") @db.VarChar(200)
+  startsOn          DateTime        @map("starts_on") @db.Date
+  // "HH:MM" on the household's wall clock, in order; empty for one untimed occurrence a day.
+  dueTimes          String[]        @default([]) @map("due_times") @db.VarChar(5)
+  points            Int             @default(0)
+  requiresApproval  Boolean         @default(false) @map("requires_approval")
+  // Off keeps a task such as medication in the app, off the wall (#535).
+  showOnDisplay     Boolean         @default(true) @map("show_on_display")
+  rotation          ChoreRotation   @default(none)
+  // Where turns count from: the start, or the household's day the assignees or the rotation last changed.
+  rotationStartedOn DateTime        @map("rotation_started_on") @db.Date
+  missedPolicy      MissedPolicy    @default(expire) @map("missed_policy")
+  active            Boolean         @default(true)
+  deletedAt         DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  assignees         ChoreAssignee[]
+  completions       ChoreCompletion[]
+
+  @@map("chore")
+}
+
+/// A chore's assignee, in rotation order. A chore without any is anyone's.
+model ChoreAssignee {
+  // Cascade: an assignment means nothing without its chore or its member (members are deactivated, not deleted).
+  choreId   String   @map("chore_id") @db.Uuid
+  chore     Chore    @relation(fields: [choreId], references: [id], onDelete: Cascade)
+  memberId  String   @map("member_id") @db.Uuid
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([choreId, memberId])
+  @@index([memberId])
+  @@map("chore_assignee")
+}
+
+/// What was done with an occurrence (CHR-2): the one row an occurrence gets, keyed by its day and due time and by the
+/// member who did it, or whose turn or own copy it was.
+model ChoreCompletion {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  // Cascade: a chore deleted for good takes its history with it; a soft delete keeps both.
+  choreId        String                @map("chore_id") @db.Uuid
+  chore          Chore                 @relation(fields: [choreId], references: [id], onDelete: Cascade)
+  occurrenceDate DateTime              @map("occurrence_date") @db.Date
+  // The occurrence's due time, "HH:MM"; null for a chore without due times (#535).
+  occurrenceTime String?               @map("occurrence_time") @db.VarChar(5)
+  memberId       String                @map("member_id") @db.Uuid
+  member         Member                @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  status         ChoreCompletionStatus
+  completedAt    DateTime              @map("completed_at") @db.Timestamptz(3)
+  // Where it was done: the display, or the login; provenance only.
+  deviceId       String?               @map("device_id") @db.Uuid
+  userId         String?               @map("user_id")
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Hand-edited to NULLS NOT DISTINCT in the migration, so an untimed occurrence is done once per member.
+  @@unique([choreId, occurrenceDate, occurrenceTime, memberId])
+  @@index([occurrenceDate])
+  @@map("chore_completion")
+}

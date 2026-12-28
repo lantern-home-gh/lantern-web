@@ -1,0 +1,31 @@
+#!/bin/sh
+# postrm: after removal, touch screens lose their turn; on purge, the files dpkg keeps until then, the settings,
+# Chromium's profile, and the debconf answers go too. The lantern-display user stays, as system users do.
+
+# NOTE: the /etc files are conffiles, which dpkg keeps on removal and deletes on purge before this runs: GRUB's
+# never-blanking console, the daily updates with their 04:00 restarts, and Chromium's policies. So update-grub takes
+# consoleblank=0 out only on purge; on removal it still finds the drop-in (docs/guide/wall/mini-pc.md says to purge).
+set -e
+
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+	if [ -f /etc/default/grub ] && command -v update-grub >/dev/null 2>&1; then
+		update-grub || true
+	fi
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+	fi
+	# turn-touch's rule, from rotate=; it would go at the next restart, /run being in memory.
+	if [ -f /run/udev/rules.d/90-lantern-display-touch.rules ]; then
+		rm -f /run/udev/rules.d/90-lantern-display-touch.rules
+		udevadm control --reload || true
+		udevadm trigger --subsystem-match=input --action=change || true
+	fi
+fi
+
+if [ "$1" = "purge" ]; then
+	rm -rf /etc/lantern-display /var/lib/lantern-display
+	if [ -e /usr/share/debconf/confmodule ]; then
+		. /usr/share/debconf/confmodule
+		db_purge
+	fi
+fi

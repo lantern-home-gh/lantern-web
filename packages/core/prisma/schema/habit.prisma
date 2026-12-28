@@ -1,0 +1,52 @@
+// habit.prisma: habits: a member's recurring personal targets, such as reading five times a week, and each day's count
+// toward them.
+
+/// How often a habit's target comes round (RWD-6).
+enum HabitPeriod {
+  day
+  week
+
+  @@map("habit_period")
+}
+
+/// A member's habit, such as "Read 20 minutes" five times a week: its target per period and the points each count
+/// earns. Progress and streaks are worked out when read (habitProgress and habitStreak in @app/shared).
+model Habit {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  // Cascade: a habit is its member's (members are deactivated, not deleted).
+  memberId     String      @map("member_id") @db.Uuid
+  member       Member      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  title        String      @db.VarChar(100)
+  emoji        String?
+  // The count that meets a period, above zero (a CHECK in the migration).
+  targetCount  Int         @map("target_count")
+  period       HabitPeriod
+  // Earned for each count logged, zero or more (a CHECK).
+  pointsPerLog Int         @default(0) @map("points_per_log")
+  // Off pauses it.
+  active       Boolean     @default(true)
+  deletedAt    DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  logs         HabitLog[]
+
+  @@index([memberId])
+  @@map("habit")
+}
+
+/// A habit's count on a day, written as the day's state, never an increment, so a replayed log changes nothing.
+model HabitLog {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  // Cascade: a habit deleted for good takes its logs; a soft delete keeps both.
+  habitId   String   @map("habit_id") @db.Uuid
+  habit     Habit    @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  // A day on the household's clock.
+  date      DateTime @db.Date
+  // Zero or more (a CHECK); a day logged back to zero keeps its row.
+  count     Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([habitId, date])
+  @@map("habit_log")
+}

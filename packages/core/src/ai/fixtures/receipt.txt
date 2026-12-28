@@ -1,0 +1,25 @@
+SPRINGFIELD #482
+1200 HARBOR VIEW RD
+SPRINGFIELD, OR 97477
+Member 111234567890
+E    48213   KS ORGANIC EGGS 24CT      9.49 N
+     3 @ 4.99
+E   112045   BANANAS 3LB               14.97 N
+E   931177   KS ALMOND MILK 6PK        12.99 N
+     Coupon / 931177                    3.00-
+E    74420   SOURDOUGH LOAF 2PK         7.99 N
+     102255   PAPER TOWELS 12RL         23.99 Y
+     Coupon / 102255                    5.00-
+E   663310   ROTISSERIE CHICKEN         4.99 N
+            SUBTOTAL                   66.42
+            TAX                         1.52
+            ****  TOTAL                67.94
+--- page 2 ---
+XXXXXXXXXXXX4417  CHIP Read
+AID: A0000000031010
+APPROVED - PURCHASE
+AMOUNT: $67.94
+11/01/2026 17:42  482 2 118 21
+            VISA                       67.94
+            CHANGE                      0.00
+TOTAL NUMBER OF ITEMS SOLD =  8

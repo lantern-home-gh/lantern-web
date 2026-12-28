@@ -1,0 +1,12 @@
+# bunfig.toml: Bun's install settings for the workspace: exact pins, a minimum release age, and the linker
+# (docs/workspace.md, "Dependencies"). Install scripts are governed by "trustedDependencies" in package.json.
+
+[install]
+# `bun add` writes exact versions; every dependency is pinned (SPEC Section 0, hard rules).
+exact = true
+# Supply-chain safety: never install a version published less than 7 days ago (value in seconds). Agent-written
+# changes merge without prior review, so a compromised release gets a week to be caught upstream.
+minimumReleaseAge = 604800
+# Each package sees only its own dependencies, as under pnpm, so an undeclared import fails instead of working by
+# accident. Bun's default for a new workspace; set so it doesn't depend on how the lockfile was first made.
+linker = "isolated"

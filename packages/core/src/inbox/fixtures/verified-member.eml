@@ -1,0 +1,13 @@
+Authentication-Results: mx.mail.example.net;
+	dkim=pass header.i=@example.com header.s=mail header.b=Zm9vYmFy;
+	spf=pass (mx.mail.example.net: domain of sam@example.com designates 198.51.100.7 as permitted sender) smtp.mailfrom=sam@example.com;
+	dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=example.com
+From: Sam Rivera <sam@example.com>
+To: family@example.com
+Subject: Dentist on Tuesday
+Date: Fri, 23 Oct 2026 10:15:00 +0000
+Message-ID: <verified-1@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+The dentist is on Tuesday at 4.

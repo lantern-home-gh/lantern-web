@@ -1,0 +1,53 @@
+{
+  "name": "@app/core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./pglite": "./src/db/pglite.ts"
+  },
+  "scripts": {
+    "generate": "CHECKPOINT_DISABLE=1 prisma generate --no-hints && bun scripts/write-migration-list.ts",
+    "migrate": "CHECKPOINT_DISABLE=1 prisma migrate deploy",
+    "typecheck": "tsc -p tsconfig.json",
+    "auth:generate": "bun scripts/generate-auth-schema.ts",
+    "auth:check": "auth check schema --config auth.config.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.135.0",
+    "@app/shared": "workspace:*",
+    "@better-auth/core": "1.7.10",
+    "@electric-sql/pglite": "0.5.13",
+    "@prisma/adapter-pg": "7.10.0",
+    "@prisma/client": "7.10.0",
+    "@prisma/driver-adapter-utils": "7.10.0",
+    "better-auth": "1.7.10",
+    "date-holidays": "3.37.0",
+    "exif-reader": "2.0.3",
+    "fflate": "catalog:",
+    "ical.js": "2.2.1",
+    "imapflow": "2.5.2",
+    "libheif-js": "1.23.5",
+    "mailparser": "3.9.40",
+    "parse5": "8.0.1",
+    "pg": "8.23.1",
+    "pg-boss": "catalog:",
+    "pglite-prisma-adapter": "0.7.2",
+    "pino": "10.4.0",
+    "prisma": "7.10.0",
+    "re2js": "2.8.6",
+    "server-only": "0.0.1",
+    "sharp": "catalog:",
+    "temporal-polyfill": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/mailparser": "3.9.0",
+    "@types/node": "catalog:",
+    "@types/pg": "8.23.1",
+    "auth": "1.7.10",
+    "typescript": "catalog:"
+  }
+}

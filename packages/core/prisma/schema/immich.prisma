@@ -1,0 +1,41 @@
+// immich.prisma: the household's Immich server: its address, its API key encrypted, and how its sync stands. The
+// albums it shows are album rows with an immich_album_id (album.prisma).
+
+// See docs/decisions/603-immich-connect.md.
+
+/// The one Immich server Lantern reads photos from. Disconnecting deletes the row and unlinks every album.
+model ImmichServer {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  /// Always true: one server, for the one household.
+  singleton       Boolean   @unique @default(true)
+  /// The server's address as the admin entered it, trimmed and without a trailing slash; the client adds `/api`.
+  address         String    @db.VarChar(2048)
+  /// The API key, encrypted with crypto.ts: anyone holding it can read the key's user's photos in Immich.
+  apiKeyEncrypted String    @map("api_key_encrypted")
+  /// The server's version when the connection was last tested, such as `3.3.5`.
+  serverVersion   String    @map("server_version") @db.VarChar(40)
+  /// When a sync last finished without an error; null before the first.
+  lastSyncedAt    DateTime? @map("last_synced_at") @db.Timestamptz(3)
+  /// When the sync runs next: at once after connecting, linking an album, or Sync now, later after each failure.
+  nextSyncAt      DateTime  @default(now()) @map("next_sync_at") @db.Timestamptz(3)
+  /// When the sync under way started; null while none is. A claim needs none under way, or one started over its
+  /// claim's ten minutes ago, so bringing the next sync forward mid-run never starts a second at once (#688).
+  syncStartedAt   DateTime? @map("sync_started_at") @db.Timestamptz(3)
+  /// Failed syncs in a row, for the backoff; zero after a success.
+  failures        Int       @default(0)
+  /// The last failure's code (IMMICH_ERROR_CODES in @app/shared), or null while the connection is healthy.
+  errorCode       String?   @map("error_code") @db.VarChar(40)
+  // Short videos (PHO-7): whether the sync keeps the chosen albums' clips up to 30 seconds, off until an admin turns it
+  // on, since clips take far more disk than photos.
+  videos          Boolean   @default(false)
+  // How many videos the last successful sync left out for being longer than 30 seconds or larger than 100 MB.
+  skippedVideos   Int       @default(0) @map("skipped_videos")
+  // Where approved uploads go (PHO-8): one of the chosen albums, which the sync then brings them back from; null until
+  // an admin chooses, when an approval waits with `no_uploads_album`.
+  uploadsAlbumId  String?   @unique @map("uploads_album_id") @db.Uuid
+  uploadsAlbum    Album?    @relation(fields: [uploadsAlbumId], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("immich_server")
+}

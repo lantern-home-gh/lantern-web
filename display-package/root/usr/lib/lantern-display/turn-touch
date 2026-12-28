@@ -1,0 +1,45 @@
+#!/bin/sh
+# turn-touch: turns touch screens' input with the picture before the kiosk starts, as root, since it writes a udev rule
+# (lantern-display-touch.service); the launcher then turns the screens themselves (`rotate=` in lantern.txt).
+
+# NOTE: wlroots turns a touch panel's input with its screen only when the panel is mapped to that screen, and cage maps
+# one only when the panel names its screen (udev's WL_OUTPUT), which almost none do. libinput's calibration matrix, set
+# here for every touch screen, turns the input itself, with the same arithmetic as wlroots' transform. A touch screen
+# that does name its screen would be turned twice, but udev names none unless someone sets WL_OUTPUT by hand.
+# `--print-matrix ROTATION` prints the matrix for a rotation, for the tests.
+set -eu
+
+RULE=/run/udev/rules.d/90-lantern-display-touch.rules
+
+# libinput's matrix for each turn, as (x, y) in 0 to 1 become (a x + b y + c, d x + e y + f): wlroots' 90 is
+# (1 - y, x), its 180 is (1 - x, 1 - y), and its 270 is (y, 1 - x). None for no turn.
+matrix_for() {
+	case "$1" in
+	90) printf '0 -1 1 1 0 0\n' ;;
+	180) printf '%s\n' '-1 0 1 0 -1 1' ;;
+	270) printf '0 1 0 -1 0 1\n' ;;
+	*) printf '\n' ;;
+	esac
+}
+
+if [ "${1:-}" = "--print-matrix" ]; then
+	matrix_for "${2:-0}"
+	exit 0
+fi
+
+matrix=$(matrix_for "$(/usr/bin/lantern-display --print-rotation)")
+if [ -n "$matrix" ]; then
+	mkdir -p "${RULE%/*}"
+	match='ACTION!="remove", SUBSYSTEM=="input", ENV{ID_INPUT_TOUCHSCREEN}=="1"'
+	printf '%s\n' \
+		"# Written by lantern-display's turn-touch at each start, from rotate= in lantern.txt." \
+		"$match, ENV{LIBINPUT_CALIBRATION_MATRIX}=\"$matrix\"" >"$RULE"
+elif [ -f "$RULE" ]; then
+	rm -f "$RULE"
+else
+	exit 0
+fi
+# The touch screens read their new matrix when cage opens them, after this; a failure leaves touch as it was.
+udevadm control --reload || true
+udevadm trigger --subsystem-match=input --action=change || true
+udevadm settle --timeout=5 || true

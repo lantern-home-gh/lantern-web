@@ -1,0 +1,14 @@
+// setup.prisma: the generated first-run setup token, kept while setup is incomplete so that the web process that
+// generated it and the lantern-admin CLI in another process agree on it. Deleted when setup completes.
+
+model SetupToken {
+  // Always true: one token at a time.
+  singleton      Boolean  @id @default(true)
+  // SHA-256 of the token, which setup requests are checked against.
+  tokenHash      String   @map("token_hash")
+  // The token itself, encrypted with a key derived from APP_SECRET_KEY, so the CLI can print it again.
+  tokenEncrypted String   @map("token_encrypted")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("setup_token")
+}

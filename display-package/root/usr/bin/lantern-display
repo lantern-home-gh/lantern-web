@@ -1,0 +1,108 @@
+#!/bin/sh
+# lantern-display: turns the screens as the settings ask, and keeps them turned, while Chromium runs full screen at
+# the configured Lantern server's /display, or, without one, at a local page that says how to set one, in cage.
+
+# `--print-url FILE` and `--print-rotation FILE` print what it would open and how far it would turn the screens, for
+# the tests and the touch step (turn-touch); `--print-unturned DEGREES` prints which screens in a wlr-randr listing on
+# stdin it would turn, for the tests. The settings come from the Raspberry Pi image's file on the boot partition, which
+# any computer can edit on the SD card, or else from the one the package's questions wrote
+# (`dpkg-reconfigure lantern-display`).
+set -eu
+
+if [ -f /boot/firmware/lantern.txt ]; then
+	CONFIG=/boot/firmware/lantern.txt
+else
+	CONFIG=/etc/lantern-display/lantern.txt
+fi
+SETUP_PAGE=file:///usr/share/lantern-display/setup.html
+
+# A setting's value: the last `key=value` line for the key in the settings file, up to any space; empty without one.
+setting() {
+	value=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" 2>/dev/null | tail -n 1 | tr -d '\r')
+	printf '%s\n' "${value%%[[:space:]]*}"
+}
+
+# The address to open: `server=` from the settings file, an http or https origin, with /display added. Anything else
+# (no file, no line, another scheme, spaces) opens the setup page.
+display_url() {
+	server=$(setting server "$1")
+	server=${server%/}
+	case "$server" in
+	http://?* | https://?*) printf '%s/display\n' "$server" ;;
+	*) printf '%s\n' "$SETUP_PAGE" ;;
+	esac
+}
+
+# How far to turn the screens, in degrees, as wlroots' transforms count them: `rotate=` from the settings file, 90, 180,
+# or 270; anything else (none, 0, a typo) leaves them as they are.
+rotation() {
+	case "$(setting rotate "$1")" in
+	90 | 180 | 270) setting rotate "$1" ;;
+	*) printf '0\n' ;;
+	esac
+}
+
+# The enabled screens in a wlr-randr listing (on stdin) that aren't at the given transform, one name to a line. A
+# screen's name starts its unindented line; its `Enabled:` line comes before its `Transform:` line.
+unturned() {
+	awk -v want="$1" '
+		/^[^ \t]/ { name = $1; enabled = 0; next }
+		$1 == "Enabled:" { enabled = ($2 == "yes") }
+		$1 == "Transform:" && enabled && $2 != want { print name }
+	'
+}
+
+case "${1:-}" in
+--print-url)
+	display_url "${2:-$CONFIG}"
+	exit 0
+	;;
+--print-rotation)
+	rotation "${2:-$CONFIG}"
+	exit 0
+	;;
+--print-unturned)
+	unturned "${2:-0}"
+	exit 0
+	;;
+esac
+
+# Turns every enabled screen that isn't at the transform yet. Fails only when wlr-randr can't reach the session, so
+# the watcher below ends with it; a screen that won't turn is only logged, and left as it was.
+turn_screens() {
+	listing=$(wlr-randr 2>/dev/null) || return 1
+	for output in $(printf '%s\n' "$listing" | unturned "$1"); do
+		wlr-randr --output "$output" --transform "$1" || echo "lantern-display: couldn't turn $output" >&2
+	done
+}
+
+# cage has no rotation of its own (0.2.0, Debian 13), but takes wlr-randr's, through the output management protocol, in
+# its session; so every screen connected now turns before the browser opens and takes its size.
+# NOTE: a screen that goes away and comes back (a monitor or TV switched off and on, standby that drops HDMI, a cable
+# re-plugged) is a new output to cage, at the normal transform, so a check every few seconds turns it again (#1920).
+# wlr-randr has no way to wait for a change, and a listing is one short round trip. The check is a child of the
+# browser's process after the exec, and ends once the session's gone, or with the service, which stops its whole group.
+turn=$(rotation "$CONFIG")
+if [ "$turn" != 0 ]; then
+	turn_screens "$turn" || true
+	(
+		while sleep 3; do
+			turn_screens "$turn" || exit 0
+		done
+	) &
+fi
+
+# Background services Chromium would otherwise call home for are off in its policies
+# (/etc/chromium/policies/managed/lantern.json); these flags keep the screen a kiosk.
+exec chromium \
+	--kiosk \
+	--ozone-platform=wayland \
+	--noerrdialogs \
+	--disable-infobars \
+	--disable-session-crashed-bubble \
+	--no-first-run \
+	--overscroll-history-navigation=0 \
+	--check-for-update-interval=31536000 \
+	--password-store=basic \
+	--user-data-dir=/var/lib/lantern-display/chromium \
+	"$(display_url "$CONFIG")"

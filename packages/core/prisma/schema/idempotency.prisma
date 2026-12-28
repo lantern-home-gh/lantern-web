@@ -1,0 +1,22 @@
+// idempotency.prisma: stored outcomes of mutations, so retried and replayed requests apply once (SPEC Sections 4.5
+// and 7). Write-once rows keyed by principal and key: no id and no updated_at, on purpose (docs/decisions/54).
+
+model IdempotencyKey {
+  // The client's Idempotency-Key, scoped to the principal so one client can't read another's response.
+  key         String
+  // "user:<id>" or "device:<id>".
+  principalId String   @map("principal_id")
+  // SHA-256 of method, path, and body. A reused key with a different request is rejected.
+  requestHash String   @map("request_hash")
+  // 0 while the first request is still running; a duplicate then answers idempotency_pending, or takes the key over
+  // once the placeholder's run is presumed dead (docs/decisions/1340).
+  statusCode  Int      @map("status_code") @db.SmallInt
+  // The stored answer; while status_code is 0, { claimedBy } naming the process whose run holds the key.
+  response    Json
+  // When the key was claimed; a placeholder's claim, matched by the run that stores the outcome.
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([principalId, key])
+  @@index([createdAt])
+  @@map("idempotency_key")
+}

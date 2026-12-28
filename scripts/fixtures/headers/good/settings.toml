@@ -1,0 +1,4 @@
+# settings.toml: a TOML file with a header, as bunfig.toml has.
+
+[install]
+exact = true

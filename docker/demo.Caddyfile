@@ -1,0 +1,56 @@
+# docker/demo.Caddyfile: the browser demo's web server (SITE-6): its static files, index.html for the app's own
+# addresses, and the headers the demo needs to run (docs/decisions/1300-demo-deploy.md).
+{
+	# No admin API, no certificates (the reverse proxy terminates TLS), and nothing written to disk.
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# Plain HTTP on 8080, which the compose file publishes to the reverse proxy alone.
+:8080 {
+	root * /srv
+
+	# deploy.yml checks /healthz for the commit it built (scripts/deploy.ts wait-for-sha); the build writes it as a file.
+	rewrite /healthz /healthz.json
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options DENY
+		# Nothing from another origin. 'wasm-unsafe-eval' compiles PGlite's and Prisma's WebAssembly, in the server's
+		# worker, whose script gets these headers too; the worker and the service worker are 'self'. 'unsafe-inline' is
+		# for the scripts and styles Next.js's static export writes into its pages, and blob: for pictures the app makes
+		# in the browser.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		# The demo's own pages aren't worth indexing; the home page links to it. DEMO_ROBOTS=all would let them in.
+		X-Robots-Tag "{$DEMO_ROBOTS:noindex}"
+		-Server
+	}
+
+	# Next.js names its static files by their content, so they never change; everything else, the server's worker and
+	# WebAssembly and the service worker included, is checked again on each visit, so a new build arrives at once.
+	@hashed {
+		path /_next/static/*
+		file
+	}
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@unhashed not path /_next/static/* /healthz /healthz.json
+	header @unhashed Cache-Control "no-cache"
+	@health path /healthz /healthz.json
+	header @health Cache-Control "no-store"
+
+	# Any other address that isn't a file is the app's own (/app/..., /display/...), which index.html serves, as the phone
+	# app's WebView does. A missing build file stays a 404, so a page from an older build never caches HTML in place of
+	# a script.
+	@app {
+		not path /_next/* /demo-server/*
+		not file
+	}
+	rewrite @app /index.html
+	file_server {
+		# The .gz copies the image build made.
+		precompressed gzip
+	}
+}

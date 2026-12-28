@@ -1,0 +1,11 @@
+# lantern-display-touch.service: before the wall display starts, turns touch screens' input to match the rotation in
+# lantern.txt, as root, since it writes a udev rule. The kiosk service pulls it in; it has nothing to enable.
+
+[Unit]
+Description=Lantern wall display: touch turned with the screen
+Before=lantern-display.service
+
+[Service]
+# Runs to the end each time, and isn't left active, so each start of the kiosk runs it again.
+Type=oneshot
+ExecStart=/usr/lib/lantern-display/turn-touch

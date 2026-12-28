@@ -1,0 +1,36 @@
+// store.prisma: the shops a household uses and each one's layout: the order its categories are walked in, and an aisle
+// label for each.
+
+/// A store the household shops at (LST-9), in the household's order. Soft-deleted: deleting one frees its items and its
+/// products to any store.
+model Store {
+  id        String          @id @default(uuid(7)) @db.Uuid
+  name      String          @db.VarChar(100)
+  sortOrder Int             @default(0) @map("sort_order")
+  deletedAt DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  layout    StoreCategory[]
+  items     ListItem[]
+  products  Product[]
+
+  @@map("store")
+}
+
+/// A category's place in a store's layout (LST-9): where it comes as the store is walked, and its aisle label there
+/// ("Aisle 12"), or none. A store has one row per category.
+model StoreCategory {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  // Cascade: a layout means nothing without its store.
+  storeId    String   @map("store_id") @db.Uuid
+  store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  // An aisle code from @app/shared, as `list_item.category` holds one.
+  category   String   @db.VarChar(32)
+  sortOrder  Int      @map("sort_order")
+  aisleLabel String?  @map("aisle_label") @db.VarChar(40)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([storeId, category])
+  @@map("store_category")
+}

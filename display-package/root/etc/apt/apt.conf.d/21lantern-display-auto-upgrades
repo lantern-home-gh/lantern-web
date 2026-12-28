@@ -1,0 +1,5 @@
+// 21lantern-display-auto-upgrades: the package lists refresh, and unattended-upgrades runs, every day (SPEC Section
+// 9). After the 20auto-upgrades that unattended-upgrades may write, so these settings win.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";

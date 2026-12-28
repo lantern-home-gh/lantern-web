@@ -1,0 +1,55 @@
+// upload.prisma: photos sent by relatives without a login: the upload links adults make for them, and each upload
+// waiting for an adult's approval.
+
+/// A private upload link for a relative without a login (PHO-8), named for who it's for. The token is shown once and
+/// kept as its SHA-256; a link expires when it says, or is revoked, and is never deleted, so its uploads keep it.
+model UploadLink {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  name              String        @db.VarChar(80)
+  tokenHash         String        @unique @map("token_hash") @db.VarChar(64)
+  expiresAt         DateTime?     @map("expires_at") @db.Timestamptz(3)
+  revokedAt         DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  createdByMemberId String?       @map("created_by_member_id") @db.Uuid
+  lastUsedAt        DateTime?     @map("last_used_at") @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  uploads           PhotoUpload[]
+
+  @@map("upload_link")
+}
+
+/// A photo sent through an upload link (PHO-8): its file kept under `$APP_DATA_DIR/uploads/` until an adult approves or
+/// declines it, its type and size as judged from its bytes, and the relative's note, which becomes its caption.
+model PhotoUpload {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  linkId      String            @map("link_id") @db.Uuid
+  link        UploadLink        @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  /// The file's name under `uploads/`, its id and the extension its bytes say.
+  file        String            @db.VarChar(80)
+  mimeType    String            @map("mime_type") @db.VarChar(40)
+  bytes       Int
+  note        String?           @db.VarChar(500)
+  status      PhotoUploadStatus @default(waiting)
+  /// Why approving it failed (Immich refused it, say), so it stays waiting with the reason.
+  errorCode   String?           @map("error_code") @db.VarChar(40)
+  /// Who decided and when; set on approving while the worker processes it, cleared again if that fails.
+  decidedById String?           @map("decided_by_id") @db.Uuid
+  decidedAt   DateTime?         @map("decided_at") @db.Timestamptz(3)
+  /// The photo it became in Lantern's From family album, once approved without Immich.
+  photoId     String?           @unique @map("photo_id") @db.Uuid
+  photo       Photo?            @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  /// The asset it became in Immich, once approved while Immich is connected; the sync brings it in as a photo.
+  immichAssetId String?         @map("immich_asset_id") @db.VarChar(64)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@map("photo_upload")
+}
+
+/// Where an upload stands: waiting for an adult, approved (in Immich or Lantern), or declined (its file deleted).
+enum PhotoUploadStatus {
+  waiting
+  approved
+  declined
+
+  @@map("photo_upload_status")
+}

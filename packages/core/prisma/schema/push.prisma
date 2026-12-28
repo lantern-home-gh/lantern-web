@@ -1,0 +1,71 @@
+// push.prisma: Web Push: the browsers that asked for Lantern's notifications, the household's VAPID key pair that
+// every push to them is signed with, and the reminders already sent.
+
+// See docs/integrations/web-push.md.
+
+/// One browser's push subscription, for the user signed in when it was saved. A browser has one per origin, so a new
+/// sign-in in the same browser takes it over.
+model PushSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  // Cascade: a login removed takes its devices' subscriptions with it.
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The push service's address for this browser, chosen by the browser: always https, and sent to only through the
+  /// guarded fetch.
+  endpoint  String   @unique @db.VarChar(2048)
+  /// The browser's `p256dh` and `auth` keys, base64url (pushSubscriptionKeysSchema in @app/shared).
+  keys      Json
+  /// Which kinds of notification this browser wants (pushPrefsSchema in @app/shared), each off until turned on.
+  prefs     Json     @default("{}")
+  /// When an admin's reset replaced the household's key pair, which this subscription was made with (#1942): it gets
+  /// nothing more, and its prefs wait for the browser's new subscription to take them (`replaces`), or the purge after
+  /// 30 days. Null for one that works.
+  keyReplacedAt DateTime? @map("key_replaced_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  reminders PushReminder[]
+
+  @@index([userId])
+  @@map("push_subscription")
+}
+
+/// The household's VAPID key pair (RFC 8292), made once, on first use. Browsers bind their subscriptions to its public
+/// key, so it is never replaced.
+model PushKey {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  /// Always true: one pair, for the one household.
+  singleton           Boolean  @unique @default(true)
+  /// The public key, uncompressed, base64url: the browser's `applicationServerKey`.
+  publicKey           String   @map("public_key") @db.VarChar(100)
+  /// The private scalar, encrypted with crypto.ts: anyone holding it could push to every subscribed browser.
+  privateKeyEncrypted String   @map("private_key_encrypted")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("push_key")
+}
+
+/// What a reminder was for (CAL-11, APP-4).
+enum ReminderKind {
+  event
+  chore
+
+  @@map("reminder_kind")
+}
+
+/// A reminder sent to a browser, kept so the reminders job never sends one twice, across its runs and restarts. Purged
+/// after 30 days.
+model PushReminder {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  // Cascade: a browser's reminders go with it.
+  subscriptionId String           @map("subscription_id") @db.Uuid
+  subscription   PushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  kind           ReminderKind
+  /// What it was for: an event's id and its occurrence's start, or a chore's id, its occurrence's key, and its column's
+  /// member (`anyone` for anyone's).
+  refKey         String           @map("ref_key") @db.VarChar(200)
+  sentAt         DateTime         @default(now()) @map("sent_at") @db.Timestamptz(3)
+
+  @@unique([subscriptionId, kind, refKey])
+  @@index([sentAt])
+  @@map("push_reminder")
+}

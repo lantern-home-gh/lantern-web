@@ -1,0 +1,39 @@
+// redemption.prisma: members asking for rewards, and adults' answers: approving spends the points in the same
+// transaction, so a balance never goes below zero for a reward.
+
+/// Where a request stands (RWD-4): asked, approved (the points spent), denied, or approved and handed over.
+enum RedemptionStatus {
+  requested
+  approved
+  denied
+  fulfilled
+
+  @@map("redemption_status")
+}
+
+/// A member's request for a reward. Withdrawn while still asked, it is deleted, since nothing came of it.
+model Redemption {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  // Restrict: rewards are deleted softly, and a request names what was asked for.
+  rewardId          String           @map("reward_id") @db.Uuid
+  reward            Reward           @relation(fields: [rewardId], references: [id], onDelete: Restrict)
+  // Restrict: members are deactivated rather than deleted.
+  memberId          String           @map("member_id") @db.Uuid
+  member            Member           @relation("RedemptionMember", fields: [memberId], references: [id], onDelete: Restrict)
+  status            RedemptionStatus @default(requested)
+  // The reward's cost when it was asked for, which an approval spends even if the reward costs more since.
+  cost              Int
+  // Who asked, as audit rows name principals (`user:<id>`, `device:<id>`): a display asks for the column's member.
+  requestedBy       String           @map("requested_by") @db.VarChar(80)
+  // The adult who approved or denied it; SetNull, though members are deactivated rather than deleted.
+  decidedByMemberId String?          @map("decided_by_member_id") @db.Uuid
+  decidedBy         Member?          @relation("RedemptionDecider", fields: [decidedByMemberId], references: [id], onDelete: SetNull)
+  decidedAt         DateTime?        @map("decided_at") @db.Timestamptz(3)
+  fulfilledAt       DateTime?        @map("fulfilled_at") @db.Timestamptz(3)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([memberId, rewardId])
+  @@map("redemption")
+}

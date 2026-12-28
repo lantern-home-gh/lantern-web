@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-recorded-receipt",
+  "object": "chat.completion",
+  "created": 1792828800,
+  "model": "llama3.2",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "```json\n{\n  \"events\": [],\n  \"listItems\": [],\n  \"meals\": [],\n  \"spending\": [\n    {\n      \"payee\": \"SPRINGFIELD #482\",\n      \"date\": \"2026-11-01\",\n      \"total\": \"67.94\",\n      \"category\": \"groceries\"\n    }\n  ]\n}\n```"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 741,
+    "completion_tokens": 104,
+    "total_tokens": 845
+  }
+}

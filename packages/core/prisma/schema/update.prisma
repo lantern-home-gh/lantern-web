@@ -1,0 +1,32 @@
+// update.prisma: the opt-in update check's answer: the latest release the worker read from the project's Gitea Releases
+// API, and when (docs/decisions/890-update-check.md).
+
+// One row, written only by the worker's check-updates job while APP_UPDATE_CHECK_URL is set; GET /updates reads it.
+
+model UpdateCheck {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  // Always true: one answer, for the one installation.
+  singleton     Boolean   @unique @default(true)
+  // The address the row was read from. Once APP_UPDATE_CHECK_URL changes, the row is another repository's: reads
+  // ignore it and the job reads the new address on its next run.
+  url           String
+  // The latest release, null until a check succeeds or while the repository has none: its tag without the v, its
+  // title, its notes as written, its page, and when it was published.
+  version       String?
+  name          String?
+  notes         String?
+  pageUrl       String?   @map("page_url")
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(3)
+  // When a check last succeeded.
+  checkedAt     DateTime? @map("checked_at") @db.Timestamptz(3)
+  // The last failure's code (UPDATE_ERROR_CODES), cleared by the next success.
+  errorCode     String?   @map("error_code")
+  // Failures in a row, for the backoff.
+  failures      Int       @default(0)
+  // When the job reads next: 12 hours after a success, sooner after a failure, backing off to a day.
+  nextAttemptAt DateTime  @map("next_attempt_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("update_check")
+}

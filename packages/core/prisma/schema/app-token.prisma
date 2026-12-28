@@ -1,0 +1,19 @@
+// app-token.prisma: the mobile app's sign-ins. A token stands for one login on one phone, as a session does in a
+// browser, but lasts until it's revoked, so the app never asks for the password again.
+
+model AppToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // What the app called the phone when it signed in ("Max's iPhone"), so More can tell them apart.
+  name       String
+  // SHA-256 of the 256-bit token. It is random, not a password, so a fast hash is enough (as a display's).
+  tokenHash  String    @unique @map("token_hash")
+  // Updated at most once a minute, so an app polling doesn't write on every request.
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("app_token")
+}

@@ -1,0 +1,85 @@
+// ai.prisma: the household's AI provider for optional AI import and meal ideas: Anthropic's API or an OpenAI-compatible
+// server, its key encrypted. No row means None: no AI anywhere.
+
+// See docs/integrations/anthropic.md and docs/integrations/openai-compatible.md.
+
+/// Which kind of provider: the client speaks each one's API.
+enum AiProviderKind {
+  /// Any server with an OpenAI-compatible chat completions endpoint, such as Ollama, LM Studio, or vLLM.
+  openai
+  /// Anthropic's API.
+  anthropic
+
+  @@map("ai_provider_kind")
+}
+
+/// The one provider an admin chose (AI-1). Removing it deletes the row and its key, and AI leaves every screen.
+model AiProvider {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  /// Always true: one provider, for the one household.
+  singleton       Boolean        @unique @default(true)
+  kind            AiProviderKind
+  /// An OpenAI-compatible server's base, such as `http://ollama:11434/v1`; null for Anthropic.
+  endpoint        String?        @db.VarChar(2048)
+  /// The model the provider runs, such as `claude-opus-5-5` or `llama3.2`.
+  model           String         @db.VarChar(200)
+  /// The API key, encrypted with crypto.ts; null for a local server that needs none.
+  apiKeyEncrypted String?        @map("api_key_encrypted")
+  /// Whether the model reads images: photos of paper schedules go to it, or through local OCR first (#838).
+  vision          Boolean        @default(false)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("ai_provider")
+}
+
+/// What an import reads.
+enum AiImportInput {
+  /// Text pasted in the app.
+  text
+  /// An email forwarded to the household's inbox (#839).
+  email
+  /// A PDF, read as text on the server (#838).
+  pdf
+  /// A photo of a paper schedule (#838).
+  image
+
+  @@map("ai_import_input")
+}
+
+/// Where an import stands: waiting for the worker, being read, ready to review, failed, or applied.
+enum AiImportStatus {
+  queued
+  running
+  ready
+  failed
+  applied
+
+  @@map("ai_import_status")
+}
+
+/// One AI import (AI-2): the material, what the model proposed, and what became of it. Nothing it proposes is written
+/// until someone reviews and applies it (AI-4). Purged after 30 days.
+model AiImport {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  inputType         AiImportInput  @map("input_type")
+  /// The text read: pasted, or an email's body. Files' paths come with #838.
+  input             String
+  status            AiImportStatus @default(queued)
+  /// The proposals, in proposalsSchema's wire form; null until the worker has read the material.
+  proposals         Json?
+  /// Why it failed (AI_ERROR_CODES, or ai_off); null otherwise.
+  errorCode         String?        @map("error_code") @db.VarChar(40)
+  /// The member who started it; null for one from the inbox.
+  startedByMemberId String?        @map("started_by_member_id") @db.Uuid
+  /// The transaction a receipt is read for (BUD-8, #2039): its payer reading a receipt for a transaction already there,
+  /// whose editor offers what the read found. Null for every other import. Such a read is never listed or applied.
+  budgetEntryId     String?        @map("budget_entry_id") @db.Uuid
+  budgetEntry       BudgetEntry?   @relation(fields: [budgetEntryId], references: [id], onDelete: Cascade)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([budgetEntryId])
+  @@map("ai_import")
+}
