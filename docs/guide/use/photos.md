@@ -48,7 +48,7 @@ Home's **Photos** card plays recent photos as a slideshow ([Home](home.md)). The
 
 ## Let a relative send photos
 
-A relative gets a private link they open on their phone or computer, with no login and no app.
+A relative gets a private link they open in any browser, with no login and no app.
 
 1. In **Photos**, choose **Upload links**.
 
@@ -60,7 +60,7 @@ A relative gets a private link they open on their phone or computer, with no log
 
    You see **Link for** and their name, with the link and its QR code.
 
-5. Choose **Copy link** and send it to them, or let them scan the QR code with their phone. Lantern shows each link only once.
+5. Choose **Copy link** and send it to them, or let them scan the QR code. Lantern shows each link only once.
 6. Choose **Done**.
 
    The link shows in the list, with how many of their photos are waiting.

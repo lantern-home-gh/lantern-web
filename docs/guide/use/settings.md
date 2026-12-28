@@ -55,7 +55,7 @@ Choose **Household**. Change what you need, then choose **Save** at the bottom o
 |---|---|
 |**Home**|The cards displays show on Home, and members who haven't chosen their own ([Home](home.md)).|
 |**Calendar hours**|The hours the day and week views open on, **From** and **Until**. The rest are a scroll away.|
-|**Default theme**|What displays and phones use until someone picks a theme on them, such as **Follow the device** or **Seasonal**. The **Editor themes**, after code editors' colours, aren't checked for contrast, so some text may be hard to read.|
+|**Default theme**|What displays and everyone's devices use until someone picks a theme on them, such as **Follow the device** or **Seasonal**. The **Editor themes**, after code editors' colours, aren't checked for contrast, so some text may be hard to read.|
 |**Accent colour**|The household's colour for buttons and highlights. **Nora Borealis**, the pink theme, and the **Editor themes** keep their own colours instead.|
 |**A PIN unlocks a display for**|How long a wall display stays unlocked after an adult types their PIN.|
 

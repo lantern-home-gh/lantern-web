@@ -10,7 +10,7 @@ A mini PC behind a monitor or a TV makes a big, reliable wall display. With Lant
 **What you need first:**
 - a mini PC, a NUC, or an old laptop, with a screen, and a keyboard for setting it up;
 - a USB stick of 2 GB or more, and another computer to prepare it;
-- Lantern's secure address ([Reach Lantern from every phone](../start/https.md));
+- Lantern's secure address ([Set up a secure address](../start/https.md));
 - your Lantern server, or another computer with Docker and Git, to make the display package on.
 
 ## Install Debian
@@ -71,7 +71,7 @@ The package isn't available to download yet, so you make it first. It takes a mi
 
     The mini PC starts straight into Lantern, showing **Pair this display** with a code.
 
-15. Pair it from your phone or computer: **Displays → Pair a display**, then the code and a name ([Put Lantern on the wall](../start/wall.md#pair-it)).
+15. Pair it from your phone, tablet, or computer: **Displays → Pair a display**, then the code and a name ([Put Lantern on the wall](../start/wall.md#pair-it)).
 
     The screen shows Lantern's Home.
 

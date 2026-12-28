@@ -78,7 +78,7 @@ Children ask only in their own column. Adults, and anyone on a wall display, can
 
 ## Answer a request
 
-When someone asks, adults see the number of requests waiting beside **Chores** in the sidebar, and beside **Rewards**. Adults who turned on reward requests in **Notifications** get a notification too ([Use Lantern on your phone](../start/phone.md#turn-on-notifications)).
+When someone asks, adults see the number of requests waiting beside **Chores** in the sidebar, and beside **Rewards**. Adults who turned on reward requests in **Notifications** get a notification too ([Use Lantern on your phone or tablet](../start/phone.md#turn-on-notifications)).
 
 1. In the sidebar, choose **Chores**, then **Rewards**.
 

@@ -5,7 +5,7 @@ sidebar:
   order: 0
 ---
 
-Lantern Home is your family's calendar, chores, lists, meals, and photos, on a screen on the wall and everyone's phones. You run it on a computer in your home, and your family's things stay there.
+Lantern Home is your family's calendar, chores, lists, meals, and photos, on a screen on the wall and on everyone's phones, tablets, and computers. You run it on a computer in your home, and your family's things stay there.
 
 ## Getting started
 
@@ -16,9 +16,9 @@ New to Lantern? Follow these in order. Each one ends with a link to the next. Ra
 3. [Set up your household](start/set-up.md): its name, your login, and your family.
 4. [Make your first plans](start/first-plans.md): an event and a shopping list.
 5. [Add your family](start/family.md): logins and PINs.
-6. [Reach Lantern from every phone](start/https.md): a secure address through Tailscale.
+6. [Set up a secure address](start/https.md) with Tailscale, so your family can open Lantern at home or away.
 7. [Put Lantern on the wall](start/wall.md): a tablet or any screen.
-8. [Use Lantern on your phone](start/phone.md), with notifications.
+8. [Use Lantern on your phone or tablet](start/phone.md), with notifications.
 
 ## Use it
 

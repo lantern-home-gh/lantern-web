@@ -130,9 +130,9 @@ Lantern needs four settings: two secret keys, its address, and where to download
 
 ## Open Lantern
 
-16. On a computer or phone connected to your home network, open a web browser and go to the address you put in `APP_BASE_URL`, such as `http://192.168.1.20:3000`.
+16. On any computer, tablet, or phone connected to your home network, open a web browser and go to the address you put in `APP_BASE_URL`, such as `http://192.168.1.20:3000`.
 
-    You see **Lantern needs HTTPS**. That's expected for now: [Reach Lantern from every phone](https.md) adds a secure address later.
+    You see **Lantern needs HTTPS**. That's expected for now. You'll give it a secure address later ([Set up a secure address](https.md)).
 
 17. Choose **Continue anyway**.
 

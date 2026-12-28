@@ -42,7 +42,7 @@ The card is never on a wall display, and it isn't one of the cards you choose be
 
 ## Lay out your cards
 
-Your layout is your own. It follows you to every phone and computer you sign in on, and nobody else's changes. You can also give one device its own, such as fewer cards on your phone.
+Your layout is your own. It follows you to every device you sign in on, and nobody else's changes. You can also give one device its own, such as fewer cards on your phone.
 
 ### On a computer or tablet
 

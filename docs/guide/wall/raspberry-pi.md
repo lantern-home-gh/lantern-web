@@ -12,7 +12,7 @@ A Raspberry Pi is a small, cheap computer that fits behind a screen. With Lanter
 - a screen: one with HDMI, or the official Raspberry Pi Touch Display 2;
 - a microSD card of 16 GB or more, and a computer that can write to it;
 - [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on that computer;
-- Lantern's secure address ([Reach Lantern from every phone](../start/https.md));
+- Lantern's secure address ([Set up a secure address](../start/https.md));
 - a Linux computer to make the display image on, with Git, `xz`, [Bun](https://bun.sh), Docker running as root, and about 30 GB free.
 
 The display image isn't available to download yet, so you make it first, which takes about an hour. If that's more than you want to do, use a mini PC or a tablet ([Choosing a wall screen](../displays.md)).
@@ -76,7 +76,7 @@ When it's done, `lantern-display-1.0.0-arm64.img.xz` is in the folder `lantern-f
 
     The screen shows **Pair this display** with a code.
 
-17. Pair it from your phone or computer: **Displays → Pair a display**, then the code and a name ([Put Lantern on the wall](../start/wall.md#pair-it)).
+17. Pair it from your phone, tablet, or computer: **Displays → Pair a display**, then the code and a name ([Put Lantern on the wall](../start/wall.md#pair-it)).
 
     The screen shows Lantern's Home.
 

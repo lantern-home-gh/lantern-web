@@ -61,7 +61,7 @@ On a phone, the bar at the bottom of the screen has four tabs, **Home**, **Calen
 
 A photo of you shows instead of your buddy, emoji, or initial, wherever your picture appears.
 
-1. In **More**, under **Your picture**, choose **Upload a photo**, and pick one from your phone or computer. Where the household has photos from Immich, **Choose from Photos** picks one of those instead.
+1. In **More**, under **Your picture**, choose **Upload a photo**, and pick one from your device. Where the household has photos from Immich, **Choose from Photos** picks one of those instead.
 
    Your picture changes everywhere within a few seconds. Lantern keeps its own small copy, which doesn't show in Photos.
 
@@ -81,7 +81,7 @@ An admin can also choose a member's buddy, or upload a photo for them, in **Sett
 
 ## Notifications
 
-Reminders for events and chores, and reward requests for adults, are turned on separately on each device ([Use Lantern on your phone](../start/phone.md#turn-on-notifications)).
+Reminders for events and chores, and reward requests for adults, are turned on separately on each device ([Use Lantern on your phone or tablet](../start/phone.md#turn-on-notifications)).
 
 ## What's new
 

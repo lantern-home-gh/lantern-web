@@ -48,7 +48,7 @@ After the move, set these up again:
 - Pair each wall display again at the new address.
 - Under **Calendar feeds**, make a new feed for each calendar app that shows Lantern's events, since the old links lead to the hosted address.
 - At the top of the app, choose the notice that notifications and links are paused, then reset them. Their key stayed with your hosted Lantern too.
-- On each phone and computer, turn notifications on again, and choose what each one gets ([Use Lantern on your phone](phone.md#turn-on-notifications)).
+- On each device, turn notifications on again, and choose what each one gets ([Use Lantern on your phone or tablet](phone.md#turn-on-notifications)).
 - In **Settings → Linked households**, each household you were linked with says to link again. Unlink it, ask them to unlink you too, and then send them a new invitation ([Linking with another household](../setup/linked-households.md)).
 
 ## Common problems

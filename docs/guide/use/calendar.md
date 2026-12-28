@@ -15,7 +15,7 @@ The calendar is the whole family's plans in one place, each event in the colours
 
 Choose **Calendar** in the sidebar. You see this week, a column for each day, with a chip for each family member along the top.
 
-- **Move through time** with the arrows: **Previous week** and **Next week** in the week view, **Previous month** and **Next month** in the month view, and so on. **Today** brings you back to now. On a phone, you can swipe left and right too.
+- **Move through time** with the arrows: **Previous week** and **Next week** in the week view, **Previous month** and **Next month** in the month view, and so on. **Today** brings you back to now. On a phone or tablet, you can swipe left and right too.
 - **Change the view** with the buttons at the top. On a phone, they're in the **View** menu.
 
 |View|What it shows|
