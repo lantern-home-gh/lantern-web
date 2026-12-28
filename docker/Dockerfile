@@ -172,8 +172,12 @@ ARG APP_BUILD_SHA=unknown
 # in the environment rather than baked into the web build (docs/decisions/1469-beta-releases.md).
 ARG APP_CHANNEL=stable
 ENV APP_CHANNEL=${APP_CHANNEL}
-# The source is the public mirror, which links the image to it on GHCR (docs/deploy.md, "The public mirror").
+# The source is the public mirror, which links the image to it on GHCR (docs/deploy.md, "The public mirror"). The
+# description, address, and license replace the Bun base image's own, which the image would otherwise carry.
 LABEL org.opencontainers.image.title="Lantern" \
+      org.opencontainers.image.description="Lantern Home, the family hub that lives in your home" \
+      org.opencontainers.image.url="https://lanternhome.org" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.source="https://github.com/lantern-home-gh/lantern-web" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.revision="${APP_BUILD_SHA}"
