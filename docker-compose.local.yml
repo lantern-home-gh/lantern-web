@@ -1,0 +1,125 @@
+# docker-compose.local.yml: local development: Postgres, the Next.js dev server, and the worker, with hot reload and
+# APP_ENV=local. Needs no Node.js and no .env on the host.
+# Start: docker compose -f docker-compose.local.yml up --watch   (then open http://localhost:3000)
+# Reset: docker compose -f docker-compose.local.yml down --volumes   (deletes the local database and stored files)
+#
+# The host port is APP_LOCAL_PORT (default 3000), a bare port number, which also forms APP_BASE_URL. The other compose
+# files take APP_PUBLISH as [ip:]port instead; this stack ignores APP_PUBLISH, so a .env written for them doesn't break
+# it (#36). Compose reads APP_LOCAL_PORT and COMPOSE_PROJECT_NAME from .env if there is one.
+#
+# Hot reload uses Compose watch (`--watch`): Compose copies changed source files into the containers instead of
+# mounting the checkout, so the files belong to the containers' own user whatever the host user is, and rootless Docker
+# works (docs/decisions/7-image-compose.md). A change to the lockfile or to the Prisma schema or migrations rebuilds
+# the image, which installs the dependencies and generates the Prisma Client. After changing anything else outside
+# the synced src/ folders, such as a config file, restart with `up --watch --build`.
+
+# Shared settings of the app services: the source stage of docker/Dockerfile (the repository, every dependency, and the
+# generated Prisma Client), with fixed local-only settings.
+x-dev: &dev
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: source
+  environment:
+    APP_ENV: local
+    APP_BASE_URL: http://localhost:${APP_LOCAL_PORT:-3000}
+    # Local-only values, not secrets: the database is reachable only from this stack's network.
+    APP_SECRET_KEY: local-development-only-not-a-secret-0000000000
+    DATABASE_URL: postgres://lantern:lantern@postgres:5432/lantern
+
+services:
+  # PostgreSQL for local development, in a named volume that survives restarts.
+  postgres:
+    image: postgres:18.6-trixie
+    environment:
+      POSTGRES_DB: lantern
+      POSTGRES_USER: lantern
+      POSTGRES_PASSWORD: lantern
+    volumes:
+      # Postgres 18 images keep data in a versioned folder under this directory.
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while it initializes, Postgres listens only on its Unix socket, so a socket check passes too early.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, lantern, -d, lantern]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+
+  # One-shot: applies pending migrations, then exits, and again whenever a migration is added. Unlike the image's
+  # migrate role it takes no backup: the local database is disposable.
+  migrate:
+    <<: *dev
+    command: [bun, run, --cwd, packages/core, migrate]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: rebuild
+          path: ./bun.lock
+        - action: rebuild
+          path: ./packages/core/prisma
+
+  # The Next.js dev server on http://localhost:3000 (APP_LOCAL_PORT changes the host port). It reloads synced changes
+  # itself.
+  web:
+    <<: *dev
+    command: [bun, run, --cwd, apps/web, dev, --hostname, 0.0.0.0, --port, "3000"]
+    ports:
+      - "${APP_LOCAL_PORT:-3000}:3000"
+    volumes:
+      # Backups and stored photos, shared with the worker.
+      - data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    develop:
+      watch:
+        - action: sync
+          path: ./apps/web/src
+          target: /app/apps/web/src
+        - action: sync
+          path: ./packages/core/src
+          target: /app/packages/core/src
+        - action: sync
+          path: ./packages/shared/src
+          target: /app/packages/shared/src
+        - action: rebuild
+          path: ./bun.lock
+        - action: rebuild
+          path: ./packages/core/prisma
+
+  # The worker, rebundled and restarted whenever its source or a package it uses changes.
+  worker:
+    <<: *dev
+    command:
+      - sh
+      - -c
+      - bun run --cwd apps/worker build && exec bun apps/worker/dist/worker.mjs
+    volumes:
+      # The same files as web: the worker writes backups and processes photos there.
+      - data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./apps/worker/src
+          target: /app/apps/worker/src
+        - action: sync+restart
+          path: ./packages/core/src
+          target: /app/packages/core/src
+        - action: sync+restart
+          path: ./packages/shared/src
+          target: /app/packages/shared/src
+        - action: rebuild
+          path: ./bun.lock
+        - action: rebuild
+          path: ./packages/core/prisma
+
+volumes:
+  # The local database. `down --volumes` deletes it.
+  postgres:
+  # APP_DATA_DIR (/data): backups and stored photos. `down --volumes` deletes it too.
+  data:

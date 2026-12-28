@@ -1,0 +1,8 @@
+// tsconfig.json: type-checks @app/shared, which must stay importable from the browser, so it gets DOM types and no Node types.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src"]
+}

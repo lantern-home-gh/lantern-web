@@ -1,0 +1,19 @@
+{
+  "id": "msg_01Recorded",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"found\": true, \"title\": \"Garlic butter shrimp pasta\", \"servings\": 2, \"prepMinutes\": null, \"cookMinutes\": 15, \"ingredients\": [{\"section\": null, \"lines\": [\"200g spaghetti\", \"3 tbsp butter\", \"4 cloves of garlic\", \"300g peeled shrimp\", \"a squeeze of lemon\", \"a handful of parsley\"]}], \"steps\": [{\"section\": null, \"steps\": [\"Boil 200g spaghetti in salted water.\", \"Meanwhile melt 3 tbsp butter in a pan with 4 cloves of garlic.\", \"Add 300g peeled shrimp and cook for 3 minutes.\", \"Toss in the pasta with a squeeze of lemon and a handful of parsley.\"]}]}",
+      "citations": null
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 402,
+    "output_tokens": 214
+  }
+}

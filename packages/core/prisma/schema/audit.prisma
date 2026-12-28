@@ -1,0 +1,32 @@
+// audit.prisma: the audit log (SPEC Section 10): admin actions, approvals, deletions, and PIN elevations. Append-only,
+// so there is no updated_at, and member_id is not a foreign key, so resetting a member never rewrites history.
+
+model AuditLog {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  actor     AuditActor
+  // The user id or device id behind the action; null for the system.
+  actorId   String?    @map("actor_id")
+  // The member acting: the user's member, or the elevated member on a device.
+  memberId  String?    @map("member_id") @db.Uuid
+  // What happened, as `<entity>.<verb>`, such as `household.setup`.
+  action    String
+  entity    String
+  entityId  String?    @map("entity_id")
+  // The changed fields. Never a secret: no hashes, tokens, or passwords.
+  diff      Json       @default("{}")
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_log")
+}
+
+enum AuditActor {
+  user
+  device
+  system
+  // The AI provider's own writes: duplicate products merged at once (AI-7).
+  ai
+
+  @@map("audit_actor")
+}

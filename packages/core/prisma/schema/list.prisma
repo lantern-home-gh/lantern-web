@@ -1,0 +1,174 @@
+// list.prisma: lists: the household's lists, one of them its default Grocery list, and their items. Rows are
+// soft-deleted, so an undo can bring them back and a queued replay finds them (docs/decisions/223-lists-model.md).
+
+/// What a list is for: grocery lists group items by aisle (LST-2).
+enum ListType {
+  grocery
+  todo
+  generic
+
+  @@map("list_type")
+}
+
+/// A list (LST-1). `isDefaultGrocery` is true on the household's one default Grocery list and null on every other, so
+/// the unique index allows only one; a CHECK keeps it on a grocery list.
+model List {
+  id               String      @id @default(uuid(7)) @db.Uuid
+  name             String      @db.VarChar(60)
+  color            MemberColor
+  /// An emoji from the presets in @app/shared's LIST_ICONS.
+  icon             String      @db.VarChar(16)
+  type             ListType
+  isDefaultGrocery Boolean?    @unique @map("is_default_grocery")
+  sortOrder        Int         @map("sort_order")
+  deletedAt        DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  items            ListItem[]
+  syncs            ListSync[]
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("list")
+}
+
+/// An item on a list (LST-2). `unit` is a unit code and `category` an aisle code from @app/shared, both checked when
+/// written; `sortOrder` is a double, so an item moved between two others takes the value halfway (LST-3). CHECKs keep
+/// `quantity` above 0 and `checkedAt` set exactly when `checked` is.
+model ListItem {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  // Cascade: a list's rows go with it if it is ever deleted for good (lists are normally soft-deleted).
+  listId     String    @map("list_id") @db.Uuid
+  list       List      @relation(fields: [listId], references: [id], onDelete: Cascade)
+  text       String    @db.VarChar(200)
+  quantity   Float?
+  unit       String?   @db.VarChar(16)
+  category   String?   @db.VarChar(32)
+  checked    Boolean   @default(false)
+  checkedAt  DateTime? @map("checked_at") @db.Timestamptz(3)
+  // Who checked a to-do (LST-8): the signed-in member, a display's one person, or whoever a hold chose; null for
+  // nobody, an unchecked item, and other lists' items. SetNull, though members are only deactivated.
+  checkedByMemberId String? @map("checked_by_member_id") @db.Uuid
+  checkedBy         Member? @relation("ListItemCheckedBy", fields: [checkedByMemberId], references: [id], onDelete: SetNull)
+  sortOrder  Float     @map("sort_order")
+  // A to-do's due day (LST-8), and its time on the household's wall clock as HH:MM, so it stays put across DST. A
+  // CHECK in the migration makes a time need a day and keeps the format. Only to-do lists' items have them.
+  dueDate    DateTime? @map("due_date") @db.Date
+  dueTime    String?   @map("due_time") @db.VarChar(5)
+  // A to-do's longer note, beside its one-line text (LST-8), or a grocery item's ("large", LST-10).
+  note       String?   @db.VarChar(2000)
+  // A grocery item's product (LST-10); SetNull, though products are soft-deleted, so an item outlives one.
+  productId  String?   @map("product_id") @db.Uuid
+  product    Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  // A grocery item for one store only (LST-9), or null for any; SetNull, though stores are soft-deleted.
+  storeId    String?   @map("store_id") @db.Uuid
+  store      Store?    @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  recipes    ListItemRecipe[]
+  assignees  ListItemAssignee[]
+  syncLinks  ListSyncItem[]
+  comments   ListItemComment[]
+
+  @@index([listId, deletedAt, sortOrder])
+  @@index([productId])
+  @@index([storeId])
+  @@map("list_item")
+}
+
+/// One of a household's old grocery keywords (LST-2): the comparison key of an item's name and the aisle it went
+/// under, or null for "no aisle". Retired (#446): products hold the categories now, and nothing writes these; only the
+/// products backfill (#419) reads them, for a household that upgrades from before products.
+model AisleKeyword {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  keyword   String   @unique @db.VarChar(100)
+  category  String?  @db.VarChar(32)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("aisle_keyword")
+}
+
+/// Who an item is for (LST-2): any number of people on a to-do (LST-8), at most one on another list's item, which the
+/// item writes check.
+model ListItemAssignee {
+  // Cascade both ways: items are soft-deleted, so a deleted item keeps its people for an undo, and members are
+  // deactivated rather than deleted, so a deactivated member's to-dos keep them.
+  listItemId String   @map("list_item_id") @db.Uuid
+  listItem   ListItem @relation(fields: [listItemId], references: [id], onDelete: Cascade)
+  memberId   String   @map("member_id") @db.Uuid
+  member     Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([listItemId, memberId])
+  @@index([memberId])
+  @@map("list_item_assignee")
+}
+
+/// Which recipes a grocery item came from (MEAL-4): every recipe whose ingredient was added to it, merged or new.
+model ListItemRecipe {
+  listItemId String   @map("list_item_id") @db.Uuid
+  listItem   ListItem @relation(fields: [listItemId], references: [id], onDelete: Cascade)
+  recipeId   String   @map("recipe_id") @db.Uuid
+  recipe     Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@id([listItemId, recipeId])
+  @@index([recipeId])
+  @@map("list_item_recipe")
+}
+
+/// A comment in an item's thread (LST-13). Soft-deleted, so a replayed add of a comment since deleted finds it rather
+/// than bringing it back.
+model ListItemComment {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  // Cascade: an item's comments go with it when the purge removes it.
+  listItemId String    @map("list_item_id") @db.Uuid
+  listItem   ListItem  @relation(fields: [listItemId], references: [id], onDelete: Cascade)
+  // Who wrote it. SetNull, though members are only deactivated.
+  memberId   String?   @map("member_id") @db.Uuid
+  member     Member?   @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  text       String    @db.VarChar(2000)
+  links      ListCommentLink[]
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([listItemId, createdAt])
+  @@index([memberId])
+  @@map("list_item_comment")
+}
+
+/// Where a link's preview stands: its page not fetched yet, read, or not to be had.
+enum LinkPreviewStatus {
+  waiting
+  ready
+  failed
+
+  @@map("link_preview_status")
+}
+
+/// One of a comment's first links and what its page said of itself (LST-13), made with the comment and filled in by the
+/// worker while the household's `linkPreviews` is on.
+model ListCommentLink {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  commentId   String            @map("comment_id") @db.Uuid
+  comment     ListItemComment   @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  /// Its place among the comment's links, from 0.
+  position    Int
+  url         String            @db.VarChar(2048)
+  status      LinkPreviewStatus @default(waiting)
+  title       String?           @db.VarChar(300)
+  description String?           @db.VarChar(500)
+  siteName    String?           @map("site_name") @db.VarChar(100)
+  // Lantern's own copy of the page's picture. SetNull, so a preview outlives a picture that goes.
+  photoId     String?           @map("photo_id") @db.Uuid
+  photo       Photo?            @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  /// How often its page has been tried, and when it may be tried next.
+  attempts    Int               @default(0)
+  nextTryAt   DateTime          @default(now()) @map("next_try_at") @db.Timestamptz(3)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([commentId, position])
+  @@index([status, nextTryAt])
+  @@index([photoId])
+  @@map("list_comment_link")
+}

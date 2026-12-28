@@ -1,0 +1,10 @@
+{
+  "choices": [
+    {
+      "message": {
+        "role": "assistant",
+        "content": "{\"events\": [{\"title\": \"Year 4 trip to the Natural History Museum\", \"date\": \"2026-11-31\", \"startTime\": \"09:00\", \"endDate\": null, \"endTime\": \"15:30\", \"repeat\": null, \"location\": \"Natural History Museum\", \"notes\": \"Packed lunch\", \"people\": [\"Maya\"]}, {\"title\": \"Swimming\", \"date\": \"2026-11-03\", \"startTime\": \"16:00\", \"endDate\": null, \"endTime\": \"17:00\", \"repeat\": \"FREQ=WEEKLY;BYDAY=TU\", \"location\": \"Riverside Leisure Centre\", \"notes\": null, \"people\": [\"leo\"]}, {\"title\": \"PTA bake sale\", \"date\": \"2026-11-20\", \"startTime\": null, \"endDate\": null, \"endTime\": null, \"repeat\": null, \"location\": null, \"notes\": \"Bring cakes in the morning\", \"people\": []}], \"listItems\": [{\"text\": \"Paper plates\", \"list\": \"Grocery\"}, {\"text\": \"Napkins\", \"list\": \"Party things\"}], \"meals\": [{\"date\": \"2026-11-12\", \"slot\": \"Lunch\", \"text\": \"Sandwiches\"}], \"spending\": []}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+"Kontoinhaber:";"Erika Mustermann"
+"IBAN:";"DE00 0000 0000 0000 0000 00"
+"Zeitraum:";"01.10.2026 - 31.10.2026"
+
+"Buchungstag";"Valuta";"Buchungstext";"Auftraggeber / Begünstigter";"Verwendungszweck";"Betrag (€)"
+"01.10.2026";"01.10.2026";"Gutschrift";"Muster GmbH";"Gehalt Oktober";"2.350,00"
+"02.10.2026";"02.10.2026";"Lastschrift";"Stadtwerke Musterstadt";"Strom Oktober";"-64,00"
+"05.10.2026";"05.10.2026";"Kartenzahlung";"Bäckerei Müller";"Brötchen";"-4,80"
+"12.10.2026";"12.10.2026";"Dauerauftrag";"Hausverwaltung Schön";"Miete November";"-1.150,00"
+"20.10.2026";"21.10.2026";"Kartenzahlung";"Café Größe";"Kaffee & Kuchen";"-7,90"
+"31.10.2026";"31.10.2026";"Abschluss";"";"Kontoführung";"-3,50"
+"Kontostand am 31.10.2026";"";"";"";"";"1.120,30"

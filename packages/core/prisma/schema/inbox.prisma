@@ -1,0 +1,87 @@
+// inbox.prisma: the household's email inbox: the one IMAP mailbox an admin connects, its app password encrypted, and
+// how far the watcher has read it.
+
+// See docs/integrations/imap.md.
+
+/// How the connection to the mailbox is secured.
+enum InboxSecurity {
+  /// TLS from the start, usually on port 993.
+  tls
+  /// A plain connection upgraded with STARTTLS, usually on port 143; connecting fails if the server doesn't offer it.
+  starttls
+  /// No encryption, for a server on the LAN: the password travels in the clear.
+  none
+
+  @@map("inbox_security")
+}
+
+/// The one mailbox Lantern reads invites and emails for import from (EML-1). Disconnecting deletes the row.
+model InboxMailbox {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  /// Always true: one mailbox, for the one household.
+  singleton         Boolean       @unique @default(true)
+  /// The IMAP server's host name or address, as the admin entered it.
+  host              String        @db.VarChar(253)
+  port              Int
+  security          InboxSecurity
+  /// The login, usually the mailbox's address.
+  username          String        @db.VarChar(320)
+  /// The app password, encrypted with crypto.ts: anyone holding it can read the mailbox.
+  passwordEncrypted String        @map("password_encrypted")
+  /// The folder read, INBOX unless the admin chose another.
+  folder            String        @default("INBOX") @db.VarChar(200)
+  /// Addresses allowed to send to the inbox besides the members' own (EML-2), lowercase.
+  extraSenders      String[]      @default([]) @map("extra_senders")
+  /// The folder's UIDVALIDITY when its UIDs were read: a change means they no longer name the same messages, so the
+  /// watcher starts again from the newest. 32-bit unsigned in IMAP, so above Postgres's integer.
+  uidValidity       BigInt        @map("uid_validity")
+  /// The highest UID read so far; the watcher fetches what lies past it. Starts at the newest message, so connecting
+  /// doesn't import the mailbox's history.
+  lastUid           BigInt        @map("last_uid")
+  /// When the watcher last checked the mailbox without an error; null before the first.
+  lastCheckedAt     DateTime?     @map("last_checked_at") @db.Timestamptz(3)
+  /// Failed checks in a row, for the backoff; zero after a success.
+  failures          Int           @default(0)
+  /// The last failure's code (INBOX_ERROR_CODES in @app/shared), or null while the connection is healthy.
+  errorCode         String?       @map("error_code") @db.VarChar(40)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("inbox_mailbox")
+}
+
+/// What became of a message the watcher read (EML-4's log).
+enum InboxMessageStatus {
+  /// From a sender not on the allowlist (EML-2): logged, and nothing else read.
+  ignored
+  /// From an allowed sender, with nothing Lantern acts on.
+  logged
+  /// Its invite was applied to the Invited calendar (EML-3).
+  invite
+  /// Handed to AI import (EML-3, AI-2).
+  queued
+  /// It couldn't be read or applied; `actions` says why.
+  failed
+
+  @@map("inbox_message_status")
+}
+
+/// A message the watcher read from the mailbox, and what was done with it (EML-4). One per Message-ID, so a message
+/// read twice (a folder rebuilt, a copy delivered again) is acted on once.
+model InboxMessage {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  /// The Message-ID header, or one made from the folder's UIDVALIDITY and the message's UID for a message without.
+  messageId   String             @unique @map("message_id") @db.VarChar(998)
+  /// The From address, lowercase; empty for a message without one.
+  fromAddress String             @map("from_address") @db.VarChar(320)
+  subject     String             @default("") @db.VarChar(998)
+  /// The Date header, or when the watcher read it for a message without one.
+  receivedAt  DateTime           @map("received_at") @db.Timestamptz(3)
+  status      InboxMessageStatus
+  /// What was done, as INBOX_ACTIONS in @app/shared: the invites applied, an import queued, or why it failed.
+  actions     Json               @default("[]")
+  /// When the watcher read it: the log is in this order, newest first, paged by id (UUIDv7, so the same order).
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("inbox_message")
+}

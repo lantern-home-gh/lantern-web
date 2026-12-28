@@ -1,0 +1,10 @@
+// 52lantern-display-unattended-upgrades: security updates from Debian, and on a Pi from Raspberry Pi's archive,
+// install by themselves, and the display restarts at 04:00 when one needs it. These repositories are its only
+// outbound calls besides the Lantern server (SPEC Section 9).
+Unattended-Upgrade::Origins-Pattern {
+	"origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+	"origin=Raspberry Pi Foundation,codename=${distro_codename}";
+};
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";

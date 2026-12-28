@@ -1,0 +1,13 @@
+# lantern.txt: where this Raspberry Pi's Lantern display finds its server, and how far it turns its screen.
+#
+# Put your Lantern's address after "server=", the one you open the app at, then put the card back in the Pi and
+# switch it on. The display shows a pairing code; enter it on the Displays page of the Lantern app.
+#
+# For example:
+# server=https://lantern.example.com
+server=
+
+# For a screen mounted on its side or upside down, put how far to turn the picture after "rotate=": 90, 180, or 270
+# degrees, and a touch screen's touch turns with it. 90 and 270 are the two quarter turns; if the picture comes out
+# upside down, use the other one.
+rotate=0

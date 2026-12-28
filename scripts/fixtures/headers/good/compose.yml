@@ -1,0 +1,2 @@
+# compose.yml: a Compose file with a header.
+services: {}

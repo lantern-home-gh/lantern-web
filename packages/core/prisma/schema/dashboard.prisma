@@ -1,0 +1,21 @@
+// dashboard.prisma: each member's own arrangement of Home's cards. The household's is in its settings, under
+// `dashboard`.
+
+/// A member's dashboard layout (DASH-2): Home's cards in their order, each shown or hidden with its place and size on
+/// the grid, and the scale, kept on the server so it follows them from device to device. No row means the household's.
+model MemberDashboard {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  // Members are deactivated rather than deleted; were one deleted, their arrangement would mean nothing.
+  memberId  String   @unique @map("member_id") @db.Uuid
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  // [{card, visible, column?, row?, width?, height?}], checked by @app/shared's schemas when written, read through
+  // `storedArrangementSchema` and placed by `layoutCards`; an entry from before the grid (#1798) has no place.
+  cards     Json
+  /// Home's scale in percent, 75 to 150 in steps of 5 (a CHECK holds it); null, as every row from before the grid, is
+  /// 100.
+  scale     Int?     @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("member_dashboard")
+}

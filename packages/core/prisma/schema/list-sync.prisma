@@ -1,0 +1,65 @@
+// list-sync.prisma: list sync: a Lantern list mirrored one way into a list in Home Assistant, Grocy, or Mealie,
+// and which remote item each Lantern item is.
+
+// See docs/decisions/934-stretch-scope.md and docs/integrations/home-assistant.md.
+
+/// The service a list is mirrored into.
+enum ListSyncService {
+  home_assistant
+  grocy
+  mealie
+
+  @@map("list_sync_service")
+}
+
+/// A mirror of one Lantern list into one remote list. Lantern's list is the master: the remote list's items are
+/// added, renamed, completed, and removed to match it, and changes made there are overwritten. The address is an
+/// admin's own, so it is trusted as Immich's is; the token is encrypted with crypto.ts under `list-sync-token`, and is
+/// never in a response, the audit log, a notice, or the export.
+model ListSync {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  // Cascade: a list's syncs go with it if it is ever deleted for good; a soft-deleted list's syncs stop.
+  listId         String          @map("list_id") @db.Uuid
+  list           List            @relation(fields: [listId], references: [id], onDelete: Cascade)
+  service        ListSyncService
+  /// The service's address, such as `http://homeassistant.local:8123`.
+  address        String          @db.VarChar(2048)
+  tokenEncrypted String          @map("token_encrypted")
+  /// The remote list: a Home Assistant `todo.*` entity, a Grocy shopping list's id, or a Mealie list's id.
+  remoteListId   String          @map("remote_list_id") @db.VarChar(255)
+  /// The remote list's name when it was chosen, for Settings.
+  remoteListName String          @map("remote_list_name") @db.VarChar(255)
+  /// When a sync last finished without an error; null before the first.
+  lastSyncedAt   DateTime?       @map("last_synced_at") @db.Timestamptz(3)
+  /// When the next sync is due regardless of changes: the 15-minute sweep, or the backoff after a failure.
+  nextSyncAt     DateTime        @default(now()) @map("next_sync_at") @db.Timestamptz(3)
+  /// When the sync under way started; null while none is. A claim older than ten minutes has lapsed.
+  syncStartedAt  DateTime?       @map("sync_started_at") @db.Timestamptz(3)
+  /// Failures in a row, for the backoff.
+  failures       Int             @default(0)
+  /// The last sync's failure, a LIST_SYNC_ERROR_CODES code; null while healthy.
+  errorCode      String?         @map("error_code") @db.VarChar(40)
+  items          ListSyncItem[]
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Two syncs into one remote list would undo each other's work.
+  @@unique([service, address, remoteListId])
+  @@index([listId])
+  @@map("list_sync")
+}
+
+/// Which remote item a Lantern item is in a sync, so a rename or a check updates it rather than adding another.
+model ListSyncItem {
+  syncId   String   @map("sync_id") @db.Uuid
+  sync     ListSync @relation(fields: [syncId], references: [id], onDelete: Cascade)
+  // Cascade: an item purged for good leaves no link; a soft-deleted one keeps its link until its remote item goes.
+  itemId   String   @map("item_id") @db.Uuid
+  item     ListItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  /// The remote item's id: a Home Assistant item's uid, or a Grocy or Mealie item's id.
+  remoteId String   @map("remote_id") @db.VarChar(255)
+
+  @@id([syncId, itemId])
+  @@unique([syncId, remoteId])
+  @@map("list_sync_item")
+}

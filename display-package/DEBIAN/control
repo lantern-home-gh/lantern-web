@@ -1,0 +1,12 @@
+Package: lantern-display
+Version: 0.0.0
+Architecture: all
+Maintainer: Lantern <lantern-display@localhost>
+Section: misc
+Priority: optional
+Depends: cage, chromium, fonts-noto-color-emoji, unattended-upgrades, systemd, udev, wlr-randr, debconf (>= 0.5) | debconf-2.0
+Description: Lantern wall display
+ Turns this machine into a Lantern wall display. At boot it opens a Lantern
+ server's /display in Chromium, full screen with no desktop, and keeps it
+ open. It asks for the server's address when installed, installs security
+ updates by itself, and uses the hardware watchdog where there is one.

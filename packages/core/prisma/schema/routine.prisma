@@ -1,0 +1,63 @@
+// routine.prisma: routines: a member's steps in order, done within a time window on chosen days, and each
+// day's run of them.
+
+/// A member's routine, such as Morning from 6:30 to 8:30 on weekdays: its steps in order, done within its window on
+/// its days, earning its points once every step is done.
+model Routine {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  // Cascade: a routine is its member's (members are deactivated, not deleted).
+  memberId         String        @map("member_id") @db.Uuid
+  member           Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  name             String
+  // "HH:MM" on the household's wall clock; the end is after the start, the same day.
+  windowStart      String        @map("window_start") @db.VarChar(5)
+  windowEnd        String        @map("window_end") @db.VarChar(5)
+  // The days it's on: FREQ=DAILY, or FREQ=WEEKLY with BYDAY, from the chore engine's subset.
+  daysRrule        String        @map("days_rrule")
+  pointsOnComplete Int           @default(0) @map("points_on_complete")
+  active           Boolean       @default(true)
+  deletedAt        DateTime?     @map("deleted_at") @db.Timestamptz(3)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  steps            RoutineStep[]
+  runs             RoutineRun[]
+
+  @@index([memberId])
+  @@map("routine")
+}
+
+/// One of a routine's steps, with a large emoji so pre-readers can follow along (CHR-5). Pictures come with photos.
+model RoutineStep {
+  id        String  @id @default(uuid(7)) @db.Uuid
+  // Cascade: a step means nothing without its routine.
+  routineId String  @map("routine_id") @db.Uuid
+  routine   Routine @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  title     String
+  emoji     String?
+  // A picture copied from the library (PHO-1), shown in step mode; SetNull, though a picture goes only once nothing
+  // uses it.
+  photoId   String? @map("photo_id") @db.Uuid
+  photo     Photo?  @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  sortOrder Int     @map("sort_order")
+
+  @@index([routineId, sortOrder])
+  @@map("routine_step")
+}
+
+/// A day's run of a routine: the steps done, and when the last one was.
+model RoutineRun {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  // Cascade: a routine deleted for good takes its runs with it; a soft delete keeps both.
+  routineId        String    @map("routine_id") @db.Uuid
+  routine          Routine   @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  date             DateTime  @db.Date
+  // The ids of the steps done, as a JSON array; a step deleted since is ignored when the run is read.
+  completedStepIds Json      @default("[]") @map("completed_step_ids")
+  // Set once every step is done; cleared if one is undone.
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([routineId, date])
+  @@map("routine_run")
+}

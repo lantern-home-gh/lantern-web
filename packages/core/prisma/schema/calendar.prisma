@@ -1,0 +1,288 @@
+// calendar.prisma: calendars, their events and recurrence, and member assignment (SPEC Section 5).
+
+// A series is one master row (rrule set, recurrenceId null) plus override rows sharing its uid with recurrenceId set; a
+// deleted single occurrence is an EXDATE on the master. docs/decisions/47-calendar-schema.md.
+
+model Calendar {
+  id             String                  @id @default(uuid(7)) @db.Uuid
+  // Local calendars, the one birthdays, meals, and to-dos calendar, subscribed (`feed`) and `holiday` ones; `invited`
+  // comes with the inbox (M8).
+  kind           CalendarKind            @default(local)
+  name           String
+  // Used for events with no members.
+  color          MemberColor
+  visible        Boolean                 @default(true)
+  // The first visible local calendar is the default for new events (no separate flag).
+  sortOrder      Int                     @default(0) @map("sort_order")
+  deletedAt      DateTime?               @map("deleted_at") @db.Timestamptz(3)
+  defaultMembers CalendarDefaultMember[]
+  events         Event[]
+  // The subscription behind a `feed` calendar (CAL-5); absent for every other kind.
+  feed           CalendarFeed?
+  // A `holiday` calendar's place and which kinds of day it shows (CAL-9): an ISO 3166 country code, a region code
+  // within it as date-holidays names them (US-NY is country US, region NY), and date-holidays' types. Null on every
+  // other kind. Nothing else is stored: the holidays are computed when events are read.
+  holidayCountry String?                 @map("holiday_country")
+  holidayRegion  String?                 @map("holiday_region")
+  holidayTypes   String[]                @default([]) @map("holiday_types")
+  // A `linked` calendar's link and the sharing household's id for the calendar (LNK-2); null on every other kind.
+  // SetNull: unlinking deletes the calendar softly first, so a link's purge leaves nothing pointing at it.
+  linkId         String?                 @map("link_id") @db.Uuid
+  link           Link?                   @relation(fields: [linkId], references: [id], onDelete: SetNull)
+  linkedRemoteId String?                 @map("linked_remote_id") @db.Uuid
+  // A local calendar shared with linked households: one share per link.
+  shares         LinkShare[]
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([deletedAt, sortOrder])
+  @@unique([linkId, linkedRemoteId])
+  @@map("calendar")
+}
+
+// The members an event on this calendar belongs to unless it names its own (CAL-2).
+model CalendarDefaultMember {
+  calendarId String   @map("calendar_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  calendar   Calendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  member     Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([calendarId, memberId])
+  @@index([memberId])
+  @@map("calendar_default_member")
+}
+
+model Event {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  calendarId    String        @map("calendar_id") @db.Uuid
+  // Restrict: calendars are soft-deleted, never removed with their events.
+  calendar      Calendar      @relation(fields: [calendarId], references: [id])
+  // iCalendar UID. Local events use "<id>@lantern", stable for outbound feeds (CAL-12).
+  uid           String
+  // Set only on an override row: the original start of the occurrence it replaces (UTC instant for timed series,
+  // plain date for all-day), as text.
+  recurrenceId  String?       @map("recurrence_id")
+  // Bumped on every edit; outbound feeds (CAL-12) and invite updates (M8) depend on it.
+  sequence      Int           @default(0)
+  title         String
+  description   String?
+  location      String?
+  allDay        Boolean       @map("all_day")
+  // Timed events: instants plus the zone they were authored in.
+  startAt       DateTime?     @map("start_at") @db.Timestamptz(3)
+  endAt         DateTime?     @map("end_at") @db.Timestamptz(3)
+  tzid          String?
+  // All-day events: dates, end exclusive.
+  startDate     DateTime?     @map("start_date") @db.Date
+  endDate       DateTime?     @map("end_date") @db.Date
+  // RFC 5545 RRULE without DTSTART; only on series masters.
+  rrule         String?
+  // Original starts excluded from the series, same text format as recurrenceId.
+  exdates       Json          @default("[]")
+  // Conservative UTC bounds for range queries only (all-day widened by a day each side; spanEnd null = open-ended
+  // series). Exact filtering happens in expansion.
+  spanStart     DateTime      @map("span_start") @db.Timestamptz(3)
+  spanEnd       DateTime?     @map("span_end") @db.Timestamptz(3)
+  // True once someone assigned members by hand; otherwise keyword rules, then the calendar's defaults, apply (CAL-2).
+  membersManual Boolean       @default(false) @map("members_manual")
+  // Hidden from every view by someone in the household (CAL-7): imported events only, set on every row of a series
+  // (master and overrides) and kept by syncs, so a hidden series stays hidden whatever its feed does.
+  hidden        Boolean       @default(false)
+  source        EventSource   @default(local)
+  deletedAt     DateTime?     @map("deleted_at") @db.Timestamptz(3)
+  members       EventMember[]
+  // Countdowns to this event's next occurrence (CAL-10).
+  countdowns    Countdown[]
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // The migration makes this NULLS NOT DISTINCT, so a series has one master (Postgres 15+). The shape checks
+  // (all-day has dates and no instants, timed has instants and a tzid, end after start, overrides carry no rrule)
+  // are hand-written CHECK constraints in the same migration; Prisma doesn't model them.
+  @@unique([calendarId, uid, recurrenceId])
+  @@index([spanStart, spanEnd])
+  @@index([calendarId, deletedAt])
+  @@map("event")
+}
+
+model EventMember {
+  eventId  String @map("event_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  event    Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, memberId])
+  @@index([memberId])
+  @@map("event_member")
+}
+
+// A countdown (CAL-10): days to a date, to an event's next occurrence, or to a member's next birthday (MEM-3). Exactly
+// one target is set (a hand-written CHECK in the migration). The next date is worked out when read, in the household's
+// zone, so a countdown to a series or a birthday rolls on by itself; one whose event is deleted has no next date and
+// stops showing.
+model Countdown {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  title            String
+  emoji            String?
+  targetDate       DateTime?         @map("target_date") @db.Date
+  // Cascade: deleting an event's row (it is normally only soft-deleted) takes its countdowns with it.
+  eventId          String?           @map("event_id") @db.Uuid
+  event            Event?            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  birthdayMemberId String?           @map("birthday_member_id") @db.Uuid
+  birthdayMember   Member?           @relation("CountdownBirthday", fields: [birthdayMemberId], references: [id], onDelete: Cascade)
+  // Shown in displays' headers and Today panels; every countdown shows in the app.
+  showOnDisplay    Boolean           @default(true) @map("show_on_display")
+  members          CountdownMember[]
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([eventId])
+  @@index([birthdayMemberId])
+  @@map("countdown")
+}
+
+// Who a countdown is for, so a display's member filter can pick it out.
+model CountdownMember {
+  countdownId String    @map("countdown_id") @db.Uuid
+  memberId    String    @map("member_id") @db.Uuid
+  countdown   Countdown @relation(fields: [countdownId], references: [id], onDelete: Cascade)
+  member      Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([countdownId, memberId])
+  @@index([memberId])
+  @@map("countdown_member")
+}
+
+// An outbound feed (CAL-12): a link that calendar apps subscribe to, showing the household's events, or chosen
+// members'. SPEC Section 5 calls this table `calendar_feed`, which subscriptions took first (#102). The link's token
+// is a secret held only by whoever was shown it: stored as its SHA-256, shown once when made or rotated.
+model OutboundFeed {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  name              String
+  // True for the whole family; false for the members in `members`.
+  family            Boolean             @default(true)
+  includeImported   Boolean             @default(false) @map("include_imported")
+  includeNotes      Boolean             @default(false) @map("include_notes")
+  tokenHash         String              @unique @map("token_hash")
+  createdByMemberId String?             @map("created_by_member_id") @db.Uuid
+  createdBy         Member?             @relation("OutboundFeedCreator", fields: [createdByMemberId], references: [id], onDelete: SetNull)
+  lastFetchedAt     DateTime?           @map("last_fetched_at") @db.Timestamptz(3)
+  // Revoked feeds answer 404 and leave the list; the row stays for the audit trail.
+  revokedAt         DateTime?           @map("revoked_at") @db.Timestamptz(3)
+  members           OutboundFeedMember[]
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("outbound_feed")
+}
+
+model OutboundFeedMember {
+  feedId   String       @map("feed_id") @db.Uuid
+  memberId String       @map("member_id") @db.Uuid
+  feed     OutboundFeed @relation(fields: [feedId], references: [id], onDelete: Cascade)
+  member   Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([feedId, memberId])
+  @@index([memberId])
+  @@map("outbound_feed_member")
+}
+
+// A keyword rule (CAL-2): an event whose title matches is for the rule's members, unless someone chose its members by
+// hand. The first match by priority wins; when none matches, the calendar's default members apply. Rules are applied
+// when events are read, so a new or changed rule re-assigns existing and imported events at once.
+model MemberRule {
+  id        String             @id @default(uuid(7)) @db.Uuid
+  pattern   String
+  matchType MemberRuleMatch    @map("match_type")
+  // Position among the rules, from 0; renumbered without gaps whenever a rule moves, is added, or goes.
+  priority  Int
+  members   MemberRuleMember[]
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([priority])
+  @@map("member_rule")
+}
+
+model MemberRuleMember {
+  ruleId   String     @map("rule_id") @db.Uuid
+  memberId String     @map("member_id") @db.Uuid
+  rule     MemberRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  member   Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([ruleId, memberId])
+  @@index([memberId])
+  @@map("member_rule_member")
+}
+
+// `contains`: the title contains the words, ignoring case and accents. `regex`: an RE2 pattern (linear time, no
+// backreferences or lookaround), so a rule can't stall the server however it is written.
+enum MemberRuleMatch {
+  contains
+  regex
+
+  @@map("member_rule_match")
+}
+
+enum CalendarKind {
+  local
+  feed
+  holiday
+  invited
+  // The household's one virtual calendar of members' birthdays (MEM-3): no event rows; only `visible` is editable.
+  birthdays
+  // The household's one virtual calendar of planned meals (MEAL-5): no event rows; only `visible` is editable.
+  meals
+  // The household's one virtual calendar of dated to-dos (LST-8), shown by default: no event rows; only `visible`.
+  todos
+  // A linked household's shared calendar (LNK-2): its events copied from the pushes it sends, read only like a feed's.
+  linked
+
+  @@map("calendar_kind")
+}
+
+enum EventSource {
+  local
+  feed
+  email
+  ai
+  // Copied from a linked household's shared calendar (LNK-2).
+  linked
+
+  @@map("event_source")
+}
+
+// A subscribed calendar's link and sync state (CAL-5, CAL-6), one per `feed` calendar. The worker's sync-feeds job
+// fetches it when next_sync_at comes round and imports its events onto the calendar, read-only.
+model CalendarFeed {
+  calendarId           String    @id @map("calendar_id") @db.Uuid
+  calendar             Calendar  @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  // The link as the admin pasted it, encrypted with crypto.ts: anyone holding an iCloud public link can read the
+  // calendar, so it is a secret like a password.
+  urlEncrypted         String    @map("url_encrypted")
+  // The address that answered last (an iCloud link moves to its `calendars` host), encrypted the same way, so the
+  // next fetch starts there and its ETag applies.
+  resolvedUrlEncrypted String?   @map("resolved_url_encrypted")
+  // The link's host (p47-caldav.icloud.com), in the clear, so Settings can say where a calendar comes from without
+  // decrypting the link.
+  host                 String
+  // What the last answer said about itself, sent back as If-None-Match and If-Modified-Since.
+  etag                 String?
+  lastModified         String?   @map("last_modified")
+  // The SHA-256 of the last body imported: iCloud answers a conditional request with the whole body, so an
+  // unchanged feed is recognised by its content.
+  bodyHash             String?   @map("body_hash")
+  intervalMinutes      Int       @default(15) @map("interval_minutes")
+  lastSyncedAt         DateTime? @map("last_synced_at") @db.Timestamptz(3)
+  lastAttemptAt        DateTime? @map("last_attempt_at") @db.Timestamptz(3)
+  nextSyncAt           DateTime  @default(now()) @map("next_sync_at") @db.Timestamptz(3)
+  // Consecutive failed syncs, for the backoff; zero after a success.
+  failures             Int       @default(0)
+  // The last failure's code (FEED_ERROR_CODES in @app/shared), or null while the feed is healthy.
+  errorCode            String?   @map("error_code")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([nextSyncAt])
+  @@map("calendar_feed")
+}

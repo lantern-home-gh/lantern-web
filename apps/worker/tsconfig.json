@@ -1,0 +1,8 @@
+// tsconfig.json: type-checks the worker process and its build script.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "build.ts"]
+}

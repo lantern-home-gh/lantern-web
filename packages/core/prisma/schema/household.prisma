@@ -1,0 +1,54 @@
+// household.prisma: the household, the root every other record belongs to. One instance serves one household (SPEC
+// Section 2), so no table carries a household id (docs/decisions/42-setup-api.md).
+
+model Household {
+  // UUIDv7, generated in the application rather than by the database, so offline clients can create IDs too (SPEC
+  // Section 5).
+  id            String     @id @default(uuid(7)) @db.Uuid
+  // Always true. The unique index allows one row, so of two setups racing each other one loses cleanly (SET-4).
+  singleton     Boolean    @unique @default(true)
+  name          String
+  // IANA time zone name, such as Europe/London. All local dates and times are interpreted in it.
+  timezone      String
+  // BCP 47 tag, such as en-GB; drives next-intl and Intl formatting.
+  locale        String     @default("en")
+  timeFormat    TimeFormat @default(h12) @map("time_format")
+  // 0 = Sunday … 6 = Saturday (SPEC Section 5); the browser locale's convention at setup.
+  weekStart     Int        @default(0) @map("week_start") @db.SmallInt
+  units         Units      @default(metric)
+  // Where the household is, for weather (SET-1): a label people chose, and the coordinates behind it.
+  locationLabel String?    @map("location_label")
+  lat           Float?
+  lon           Float?
+  // Zod-validated settings blob (SPEC Section 5): grid hours, theme default, elevation minutes, and so on, as later
+  // issues add them.
+  settings      Json       @default("{}")
+  // When its grocery items, recipe lines, and aisle keywords were given products (LST-10): a household made since
+  // products is born with them (the default), and one from before is null until the worker's one-off backfill.
+  productsLinkedAt DateTime? @default(now()) @map("products_linked_at") @db.Timestamptz(3)
+  // Send usage and error reports (TEL-1): the choice, on to start with, as the setup step offers it. Nothing is sent
+  // until an admin has answered (`reportsAnsweredAt`), except on the free plan, which always sends.
+  reportsOn        Boolean   @default(true) @map("reports_on")
+  // When an admin chose, in the setup wizard, the one-time notice, or Settings; null until then.
+  reportsAnsweredAt DateTime? @map("reports_answered_at") @db.Timestamptz(3)
+  // The household's id in reports (TEL-2): random, made with the setting, from nothing else, never the household's id.
+  reportId         String    @default(dbgenerated("gen_random_uuid()")) @map("report_id") @db.Uuid
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("household")
+}
+
+enum TimeFormat {
+  h12
+  h24
+
+  @@map("time_format")
+}
+
+enum Units {
+  metric
+  imperial
+
+  @@map("units")
+}

@@ -1,0 +1,11 @@
+#!/bin/sh
+# prerm: on removal, stops the kiosk and gives the first console back to its login prompt.
+set -e
+
+if [ "$1" = "remove" ]; then
+	if [ -d /run/systemd/system ]; then
+		systemctl stop lantern-display.service || true
+	fi
+	systemctl disable lantern-display.service || true
+	systemctl enable getty@tty1.service || true
+fi

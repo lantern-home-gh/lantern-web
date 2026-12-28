@@ -1,0 +1,4 @@
+/etc/apt/apt.conf.d/21lantern-display-auto-upgrades
+/etc/apt/apt.conf.d/52lantern-display-unattended-upgrades
+/etc/chromium/policies/managed/lantern.json
+/etc/default/grub.d/lantern-display.cfg

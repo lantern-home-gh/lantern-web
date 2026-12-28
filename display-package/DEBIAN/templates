@@ -1,0 +1,18 @@
+Template: lantern-display/server
+Type: string
+Default:
+Description: Lantern server address:
+ The address you open Lantern at, such as https://lantern.example.com. After
+ a restart, this machine shows that Lantern's display full screen, with a
+ pairing code to enter on the Displays page of the Lantern app.
+ .
+ Leave it empty to set it later with: sudo dpkg-reconfigure lantern-display
+
+Template: lantern-display/rotate
+Type: select
+Choices: 0, 90, 180, 270
+Default: 0
+Description: Screen rotation, in degrees:
+ For a screen mounted on its side or upside down: the picture turns, and so
+ does a touch screen's touch. 90 and 270 are the two quarter turns; if the
+ picture comes out upside down, choose the other one.

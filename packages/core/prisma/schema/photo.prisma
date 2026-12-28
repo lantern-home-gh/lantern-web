@@ -1,0 +1,93 @@
+// photo.prisma: photos, recipe photos among them: one row per picture, its renditions on disk under
+// $APP_DATA_DIR/photos, keyed by the row's id.
+
+// See docs/decisions/239-recipe-photos.md.
+
+/// Where a photo came from: the household's Immich server, the only source of the library (PHO-1), a recipe page, or
+/// a picture copied from the library (a member's avatar, a routine step's picture). Recipe photos, pictures, and link
+/// previews' pictures never appear in the library, albums, or screensaver.
+enum PhotoSource {
+  immich
+  recipe
+  picture
+  /// A relative's photo through an upload link, approved while Immich isn't connected (PHO-8).
+  upload
+  /// A linked household's photo from an album it shares here, kept as this household's own copy (LNK-2).
+  linked
+  /// The picture of a page a list comment links to (LST-13).
+  link
+
+  @@map("photo_source")
+}
+
+/// Ready to show, or failed to render (`error` says why), which nobody sees. Recipe photos and the demo's are stored
+/// ready.
+enum PhotoStatus {
+  ready
+  failed
+
+  @@map("photo_status")
+}
+
+/// A still, or a short video from Immich (PHO-7), kept as its clip (`<id>.clip.mp4`) beside the two stills of its poster.
+enum PhotoKind {
+  image
+  video
+
+  @@map("photo_kind")
+}
+
+/// A picture. The files are named from the id (`<id>.display.webp`, `<id>.thumb.webp`), never from anything a user
+/// sent, so a key can't reach outside the photo directory.
+model Photo {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  displayKey         String      @map("display_key") @db.VarChar(200)
+  thumbKey           String      @map("thumb_key") @db.VarChar(200)
+  /// A video's renditions are its poster's, and its clip is `<id>.clip.mp4` beside them.
+  kind               PhotoKind   @default(image)
+  /// A clip's length, in milliseconds; null for a still.
+  durationMs         Int?        @map("duration_ms")
+  /// The display rendition's size; null for a photo that failed to render.
+  width              Int?
+  height             Int?
+  /// The longest edge the display rendition was made to fit (`displayRenditionSize` then), for an Immich photo; one cut
+  /// to it is made again, larger, once a larger display pairs (#664). Null for a photo not rendered from Immich.
+  displaySize        Int?        @map("display_size")
+  status             PhotoStatus @default(ready)
+  /// Why rendering failed: `unsupported`, `too_large`, or `corrupt`; also `unavailable`, an original Immich couldn't
+  /// send, tried again at each sync, and `waiting`, a photo back in a chosen album or replaced in Immich, not yet
+  /// downloaded (#1359).
+  error              String?     @db.VarChar(40)
+  /// The renditions' size on disk together, for storage usage; null for a photo that failed to render, and for recipe
+  /// and demo photos stored before #605 until the worker's next start reads their files (`backfillPhotoSizes`).
+  bytes              Int?
+  takenAt            DateTime?   @map("taken_at") @db.Timestamptz(3)
+  /// Where it stands in the library, newest first: when it was taken, or, without a date, when it was added.
+  sortedAt           DateTime    @default(now()) @map("sorted_at") @db.Timestamptz(3)
+  caption            String?     @db.VarChar(500)
+  source             PhotoSource
+  /// The source's own reference: an Immich asset id, or the recipe page's image address.
+  sourceRef          String?     @map("source_ref") @db.VarChar(2048)
+  /// The checksum the source gave for the photo's file when it was last fetched (an Immich original's), to tell when
+  /// the file is replaced.
+  sourceChecksum     String?     @map("source_checksum") @db.VarChar(100)
+  hidden             Boolean     @default(false)
+  deletedAt          DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  recipes            Recipe[]
+  // A picture's users: the members it is the avatar of, the routine steps and the rewards it shows; the purge removes
+  // a picture nothing uses.
+  avatarOf           Member[]      @relation("MemberAvatar")
+  routineSteps       RoutineStep[]
+  rewards            Reward[]
+  // A linked copy's places in the linked household's shared albums: one copy for a photo in several of them.
+  linkedFrom         LinkedPhoto[]
+  uploadedAs         PhotoUpload?
+  albums             AlbumPhoto[]
+  commentLinks       ListCommentLink[]
+
+  @@index([source, deletedAt])
+  @@index([sortedAt, id])
+  @@map("photo")
+}

@@ -1,0 +1,13 @@
+// schema.prisma: the database provider and the generated client. Models live in one file per module.
+
+generator client {
+  provider = "prisma-client"
+  // Generated TypeScript, gitignored; `bun run generate` writes it. The client is created only in src/db/index.ts;
+  // modules import their own row types and the Prisma error class from here.
+  output   = "../../src/generated/prisma"
+}
+
+// The connection URL comes from prisma7.config.ts (CLI) and src/db.ts (application).
+datasource db {
+  provider = "postgresql"
+}

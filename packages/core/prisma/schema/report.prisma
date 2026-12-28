@@ -1,0 +1,37 @@
+// report.prisma: usage and error reports waiting for the worker to send them, and the sender's state
+// (docs/decisions/1873-reports-outbox.md).
+
+// Written by POST /reports, by a route's 500, and by a job that fails for good, only while the household sends reports;
+// emptied by the send-reports job, by turning the setting off, and by its caps (7 days, 10,000 reports). Neither table
+// is exported: a report is on its way out, and the sender's state is the worker's own.
+
+model ReportOutbox {
+  // In the order kept, so the oldest go first, both to be sent and to be dropped past the caps.
+  id        BigInt   @id @default(autoincrement())
+  // `usage` (to Umami) or `error` (to GlitchTip).
+  kind      String
+  // The report and the server's context, as `reportSchema` in @app/shared reads it.
+  body      Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("report_outbox")
+}
+
+model ReportSender {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  // Always true: one sender, for the one installation.
+  singleton     Boolean   @unique @default(true)
+  // Failed sends in a row, for the backoff from 5 minutes to 6 hours.
+  failures      Int       @default(0)
+  // The last failure's code (`umami_<status>`, `glitchtip_<status>`, `unreachable`), cleared by the next success.
+  errorCode     String?   @map("error_code")
+  // When the job sends next; null sends at its next run.
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
+  // When a send last went through.
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("report_sender")
+}

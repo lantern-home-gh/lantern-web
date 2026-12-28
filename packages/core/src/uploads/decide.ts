@@ -1,0 +1,356 @@
+// decide.ts: adults deciding relatives' uploads: the queue waiting for them, a waiting photo's file to look at,
+// declining one, and approving one, which the worker carries out.
+
+// An approval is queued (`approve-upload`) because a phone's HEIC decodes only in the worker's thread. While it runs,
+// the upload stays waiting with its decision noted; a failure clears the decision and keeps the reason, so it's back in
+// the queue (docs/decisions/1128-approving-uploads.md).
+
+import { mediaKey, nowInstant, type Temporal, type WaitingUpload } from "@app/shared";
+import { recordAudit } from "../audit";
+import { publishChange } from "../changes/notify";
+import type { Db } from "../db";
+import { fromInstant, toInstant } from "../db/dates";
+import { NotFoundError, UnavailableError } from "../errors";
+import { removePhotoFiles, writePhotoFiles } from "../files/photos";
+import { storedImmichClient, type ImmichDependencies } from "../immich/connection";
+import { getHouseholdIntl } from "../household/household";
+import { uuidv7 } from "../ids";
+import { renderPhoto } from "../images/photo";
+import { UnreadableImageError } from "../images/process";
+import { sendJob } from "../jobs/queue";
+import { authorize } from "../permissions";
+import { displayRenditionSize } from "../photos/display-size";
+import type { Principal } from "../principal";
+import { readUploadFile, removeUploadFile } from "./files";
+
+/** The queue of approvals the worker carries out. */
+export const APPROVE_UPLOAD_QUEUE = "approve-upload";
+
+/** What an approval job carries. */
+export interface ApproveUploadJob {
+  readonly uploadId: string;
+}
+
+/**
+ * The name of Lantern's album of approved uploads. NOTE: stored as data, like an Immich album's name, in the
+ * household's language, which is English for now.
+ */
+const UPLOADS_ALBUM = "From family";
+
+/**
+ * The uploads waiting for an adult, the newest first, each with the link it came through.
+ *
+ * @param db - The database client.
+ * @param principal - Adults and admins (`approvals.decide`).
+ * @returns The uploads.
+ * @throws ForbiddenError for anyone else.
+ */
+export async function listUploads(db: Db, principal: Principal): Promise<WaitingUpload[]> {
+  authorize(principal, "approvals.decide");
+  const rows = await db.photoUpload.findMany({
+    where: { status: "waiting" },
+    include: { link: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    linkName: row.link.name,
+    note: row.note,
+    mimeType: row.mimeType,
+    bytes: row.bytes,
+    createdAt: toInstant(row.createdAt),
+    approving: row.decidedAt !== null,
+    errorCode: row.errorCode,
+  }));
+}
+
+/**
+ * A waiting upload's file, for adults to look at before deciding.
+ *
+ * @param db - The database client.
+ * @param principal - Adults and admins (`approvals.decide`).
+ * @param id - The upload.
+ * @returns Its bytes and media type.
+ * @throws ForbiddenError for anyone else; NotFoundError for an upload not waiting, or whose file is gone.
+ */
+export async function openUploadFile(
+  db: Db,
+  principal: Principal,
+  id: string,
+): Promise<{ bytes: Uint8Array; mimeType: string }> {
+  authorize(principal, "approvals.decide");
+  const upload = await db.photoUpload.findFirst({ where: { id, status: "waiting" } });
+  const bytes = upload === null ? null : await readUploadFile(upload.file);
+  if (upload === null || bytes === null) throw new NotFoundError("There is no such upload.");
+  return { bytes, mimeType: upload.mimeType };
+}
+
+/**
+ * Declines a waiting upload: it never shows, and its file is deleted.
+ *
+ * Side effects: sets the upload `declined`; audits `upload.decline`; publishes an `upload` notice; deletes the file.
+ *
+ * @param db - The database client.
+ * @param principal - Adults and admins (`approvals.decide`).
+ * @param id - The upload.
+ * @param now - The time.
+ * @throws ForbiddenError for anyone else; NotFoundError for an upload not waiting, or being approved.
+ */
+export async function declineUpload(
+  db: Db,
+  principal: Principal,
+  id: string,
+  now: Temporal.Instant = nowInstant(),
+): Promise<void> {
+  authorize(principal, "approvals.decide");
+  const file = await db.$transaction(async (tx) => {
+    const upload = await tx.photoUpload.findFirst({
+      where: { id, status: "waiting", decidedAt: null },
+    });
+    if (upload === null) throw new NotFoundError("There is no such upload waiting.");
+    await tx.photoUpload.update({
+      where: { id },
+      data: {
+        status: "declined",
+        decidedById: principal.kind === "user" ? principal.memberId : null,
+        decidedAt: fromInstant(now),
+      },
+    });
+    await recordAudit(tx, {
+      principal,
+      action: "upload.decline",
+      entity: "photo_upload",
+      entityId: id,
+      diff: {},
+    });
+    await publishChange(tx, ["upload"], [id]);
+    return upload.file;
+  });
+  await removeUploadFile(file);
+}
+
+/**
+ * Approves a waiting upload: notes the decision and queues the worker to carry it out, repeatably while it waits.
+ *
+ * Side effects: sets who decided and when; audits `upload.approve`; publishes an `upload` notice; queues an
+ * `approve-upload` job. A job that can't be queued takes the decision back (with another notice) before the error goes on.
+ *
+ * @param db - The database client.
+ * @param principal - Adults and admins (`approvals.decide`).
+ * @param id - The upload.
+ * @param deps - For tests: the queue's send, and the time.
+ * @param deps.send - Sends the job; `sendJob` by default.
+ * @param deps.now - The time.
+ * @throws ForbiddenError for anyone else; NotFoundError for an upload not waiting; the queue's error when the job
+ *   can't be sent.
+ */
+export async function approveUpload(
+  db: Db,
+  principal: Principal,
+  id: string,
+  deps: {
+    readonly send?: (queue: string, data: ApproveUploadJob) => Promise<unknown>;
+    readonly now?: Temporal.Instant;
+  } = {},
+): Promise<void> {
+  authorize(principal, "approvals.decide");
+  const queued = await db.$transaction(async (tx) => {
+    const upload = await tx.photoUpload.findFirst({ where: { id, status: "waiting" } });
+    if (upload === null) throw new NotFoundError("There is no such upload waiting.");
+    if (upload.decidedAt !== null) return false;
+    await tx.photoUpload.update({
+      where: { id },
+      data: {
+        decidedById: principal.kind === "user" ? principal.memberId : null,
+        decidedAt: fromInstant(deps.now ?? nowInstant()),
+        errorCode: null,
+      },
+    });
+    await recordAudit(tx, {
+      principal,
+      action: "upload.approve",
+      entity: "photo_upload",
+      entityId: id,
+      diff: {},
+    });
+    await publishChange(tx, ["upload"], [id]);
+    return true;
+  });
+  if (!queued) return;
+  try {
+    await (deps.send ?? sendJob)(APPROVE_UPLOAD_QUEUE, { uploadId: id });
+  } catch (error) {
+    // No job will carry the decision out, so it's taken back: kept, it left the upload approving for good, since
+    // approving again returns early and declining needs no decision (#1370).
+    await db.$transaction(async (tx) => {
+      await tx.photoUpload.update({
+        where: { id },
+        data: { decidedAt: null, decidedById: null },
+      });
+      await publishChange(tx, ["upload"], [id]);
+    });
+    throw error;
+  }
+}
+
+/**
+ * Carries out an approval (the worker's `approve-upload` job). While Immich is connected the photo goes there: uploaded
+ * as sent, added to the album an admin chose for uploads, described with the relative's note, and brought back by the
+ * sync, which runs next. Otherwise it's rendered as any library photo is and kept in Lantern's From family album, made
+ * the first time, with the note as its caption.
+ *
+ * Network calls: with Immich, three calls to it (upload, add to the album, describe).
+ *
+ * Side effects: writes the photo's files and row, the album and its link, and sets the upload `approved` with its
+ * photo; publishes `photo`, `album`, and `upload` notices; deletes the uploaded file. A failure clears the decision and
+ * keeps its reason instead, so the upload is back in the queue: an unexpected one as `internal`, before it goes on.
+ *
+ * @param db - The database client.
+ * @param uploadId - The upload.
+ * @param deps - The HEIC thread, and for tests the environment and the time.
+ * @param deps.heicThread - The HEIC decoding thread's script.
+ * @param deps.immich - Immich's fetch and secret; the environment's by default.
+ * @param deps.env - The environment, for APP_DATA_DIR.
+ * @param deps.now - The time.
+ * @returns What became of it: `approved`, a failure's code, or `skipped` when it's no longer waiting to be approved.
+ * @throws Whatever failed unexpectedly (a full disk, the database), once the upload is back in the queue.
+ */
+export async function runUploadApproval(
+  db: Db,
+  uploadId: string,
+  deps: {
+    readonly heicThread: URL;
+    readonly immich?: ImmichDependencies;
+    readonly env?: Readonly<Record<string, string | undefined>>;
+    readonly now?: Temporal.Instant;
+  },
+): Promise<string> {
+  const now = deps.now ?? nowInstant();
+  const upload = await db.photoUpload.findUnique({ where: { id: uploadId } });
+  if (upload?.status !== "waiting" || upload.decidedAt === null) return "skipped";
+  const fail = async (code: string): Promise<string> => {
+    await db.$transaction(async (tx) => {
+      await tx.photoUpload.update({
+        where: { id: uploadId },
+        data: { errorCode: code, decidedAt: null, decidedById: null },
+      });
+      await publishChange(tx, ["upload"], [uploadId]);
+    });
+    return code;
+  };
+  // Any other failure (a full disk, the database, a decrypt) puts it back in the queue too, then goes on to the worker's
+  // log: left approving, nothing would ever carry it out or let it be declined (#1370).
+  try {
+    const bytes = await readUploadFile(upload.file, deps.env);
+    if (bytes === null) return await fail("file_missing");
+    const server = await db.immichServer.findUnique({
+      where: { singleton: true },
+      select: { uploadsAlbum: { select: { immichAlbumId: true, deletedAt: true } } },
+    });
+    if (server !== null) {
+      // Into Immich, the household's library, which the sync then brings it back from as any photo.
+      const album = server.uploadsAlbum;
+      if (album?.immichAlbumId == null || album.deletedAt !== null) {
+        return await fail("no_uploads_album");
+      }
+      const client = await storedImmichClient(db, deps.immich);
+      if (client === null) return await fail("immich_unreachable");
+      let assetId: string;
+      try {
+        assetId = await client.uploadAsset({
+          bytes,
+          filename: upload.file,
+          mimeType: upload.mimeType,
+          createdAt: toInstant(upload.createdAt),
+          deviceAssetId: upload.id,
+        });
+        await client.addToAlbum(album.immichAlbumId, [assetId]);
+        if (upload.note !== null) await client.setDescription(assetId, upload.note);
+      } catch (error) {
+        if (error instanceof UnavailableError) {
+          return await fail(error.code ?? "immich_unreachable");
+        }
+        throw error;
+      }
+      await db.$transaction(async (tx) => {
+        await tx.photoUpload.update({
+          where: { id: uploadId },
+          data: { status: "approved", immichAssetId: assetId, errorCode: null },
+        });
+        // The sync brings it in at the worker's next minute rather than its 15-minute round.
+        await tx.immichServer.update({
+          where: { singleton: true },
+          data: { nextSyncAt: fromInstant(now) },
+        });
+        await publishChange(tx, ["upload", "immich"], [uploadId]);
+      });
+      await removeUploadFile(upload.file, deps.env);
+      return "approved";
+    }
+    let rendered: Awaited<ReturnType<typeof renderPhoto>>;
+    try {
+      rendered = await renderPhoto(bytes, {
+        heicThread: deps.heicThread,
+        timeZone: (await getHouseholdIntl(db)).timeZone,
+        displaySize: await displayRenditionSize(db),
+      });
+    } catch (error) {
+      if (error instanceof UnreadableImageError) return await fail(error.reason);
+      throw error;
+    }
+    const id = uuidv7();
+    const displayKey = mediaKey(id, "display", "webp");
+    const thumbKey = mediaKey(id, "thumb", "webp");
+    // The files first, then the row; if the row can't be saved, the files go.
+    await writePhotoFiles(
+      id,
+      [
+        { key: displayKey, bytes: rendered.display.bytes },
+        { key: thumbKey, bytes: rendered.thumb.bytes },
+      ],
+      deps.env,
+    );
+    try {
+      await db.$transaction(async (tx) => {
+        const album =
+          (await tx.album.findUnique({ where: { isUploads: true } })) ??
+          (await tx.album.create({ data: { name: UPLOADS_ALBUM, isUploads: true } }));
+        if (album.deletedAt !== null) {
+          await tx.album.update({ where: { id: album.id }, data: { deletedAt: null } });
+        }
+        const takenAt = rendered.takenAt === null ? null : fromInstant(rendered.takenAt);
+        await tx.photo.create({
+          data: {
+            id,
+            source: "upload",
+            sourceRef: uploadId,
+            displayKey,
+            thumbKey,
+            status: "ready",
+            width: rendered.display.width,
+            height: rendered.display.height,
+            displaySize: await displayRenditionSize(tx),
+            bytes: rendered.display.bytes.length + rendered.thumb.bytes.length,
+            caption: upload.note,
+            takenAt,
+            sortedAt: takenAt ?? fromInstant(now),
+            albums: { create: { albumId: album.id } },
+          },
+        });
+        await tx.photoUpload.update({
+          where: { id: uploadId },
+          data: { status: "approved", photoId: id, errorCode: null },
+        });
+        await publishChange(tx, ["photo", "album", "upload"], [id, album.id, uploadId]);
+      });
+    } catch (error) {
+      await removePhotoFiles(id, deps.env);
+      throw error;
+    }
+    await removeUploadFile(upload.file, deps.env);
+    return "approved";
+  } catch (error) {
+    await fail("internal").catch(() => undefined);
+    throw error;
+  }
+}

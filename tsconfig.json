@@ -1,0 +1,15 @@
+// tsconfig.json: type-checks repository tooling (scripts/, the test harness in test/, the E2E tests in e2e/, and root
+// config files).
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // Node resolves these files itself, so imports carry their real .ts extensions.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowImportingTsExtensions": true,
+    // Node's type stripping only removes annotations; enums, namespaces, and parameter properties would fail at runtime.
+    "erasableSyntaxOnly": true,
+    "types": ["node"]
+  },
+  "include": ["scripts/**/*.ts", "scripts/**/*.tsx", "test/**/*.ts", "e2e/**/*.ts", "*.ts"]
+}

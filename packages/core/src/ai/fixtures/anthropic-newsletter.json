@@ -1,0 +1,19 @@
+{
+  "id": "msg_01Recorded",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"events\": [{\"title\": \"Year 4 trip to the Natural History Museum\", \"date\": \"2026-11-12\", \"startTime\": \"09:00\", \"endDate\": null, \"endTime\": \"15:30\", \"repeat\": null, \"location\": \"Natural History Museum\", \"notes\": \"Packed lunch\", \"people\": [\"Maya\"]}, {\"title\": \"Swimming\", \"date\": \"2026-11-03\", \"startTime\": \"16:00\", \"endDate\": null, \"endTime\": \"17:00\", \"repeat\": \"FREQ=WEEKLY;BYDAY=TU\", \"location\": \"Riverside Leisure Centre\", \"notes\": null, \"people\": [\"leo\"]}, {\"title\": \"PTA bake sale\", \"date\": \"2026-11-20\", \"startTime\": null, \"endDate\": null, \"endTime\": null, \"repeat\": null, \"location\": null, \"notes\": \"Bring cakes in the morning\", \"people\": []}], \"listItems\": [{\"text\": \"Paper plates\", \"list\": \"Grocery\"}, {\"text\": \"Napkins\", \"list\": \"Party things\"}], \"meals\": [{\"date\": \"2026-11-12\", \"slot\": \"Lunch\", \"text\": \"Sandwiches\"}], \"spending\": []}",
+      "citations": null
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 612,
+    "output_tokens": 288
+  }
+}

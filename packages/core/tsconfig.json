@@ -1,0 +1,8 @@
+// tsconfig.json: type-checks @app/core, the server-only domain package, its scripts, and its Prisma and Better Auth CLI configs.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "scripts", "prisma7.config.ts", "auth.config.ts"]
+}

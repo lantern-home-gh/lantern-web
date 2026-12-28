@@ -1,0 +1,23 @@
+{
+  "name": "@app/worker",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@app/core": "workspace:*",
+    "pdfjs-dist": "6.4.299",
+    "pg-boss": "catalog:",
+    "sharp": "catalog:",
+    "use-intl": "4.14.9"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "typescript": "catalog:"
+  }
+}

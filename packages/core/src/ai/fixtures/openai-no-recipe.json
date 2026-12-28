@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-recorded",
+  "object": "chat.completion",
+  "created": 1792828800,
+  "model": "llama3.2",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "```json\n{\n  \"found\": false,\n  \"title\": null,\n  \"servings\": null,\n  \"prepMinutes\": null,\n  \"cookMinutes\": null,\n  \"ingredients\": [],\n  \"steps\": []\n}\n```"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 402,
+    "completion_tokens": 230,
+    "total_tokens": 632
+  }
+}

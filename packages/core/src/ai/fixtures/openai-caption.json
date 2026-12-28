@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-recorded",
+  "object": "chat.completion",
+  "created": 1792828800,
+  "model": "llama3.2",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "```json\n{\n  \"found\": true,\n  \"title\": \"Garlic butter shrimp pasta\",\n  \"servings\": 2,\n  \"prepMinutes\": null,\n  \"cookMinutes\": 15,\n  \"ingredients\": [\n    {\n      \"section\": null,\n      \"lines\": [\n        \"200g spaghetti\",\n        \"3 tbsp butter\",\n        \"4 cloves of garlic\",\n        \"300g peeled shrimp\",\n        \"a squeeze of lemon\",\n        \"a handful of parsley\"\n      ]\n    }\n  ],\n  \"steps\": [\n    {\n      \"section\": null,\n      \"steps\": [\n        \"Boil 200g spaghetti in salted water.\",\n        \"Meanwhile melt 3 tbsp butter in a pan with 4 cloves of garlic.\",\n        \"Add 300g peeled shrimp and cook for 3 minutes.\",\n        \"Toss in the pasta with a squeeze of lemon and a handful of parsley.\"\n      ]\n    }\n  ]\n}\n```"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 402,
+    "completion_tokens": 230,
+    "total_tokens": 632
+  }
+}

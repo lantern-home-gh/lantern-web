@@ -1,0 +1,26 @@
+#!/bin/sh
+# config: asks for the Lantern server's address and the screen's rotation (debconf), offering what's already set, so
+# reconfiguring starts from it. The postinst writes the answers to /etc/lantern-display/lantern.txt.
+
+# The rotation is asked at medium priority: a plain install asks only for the address, and `dpkg-reconfigure
+# lantern-display`, which asks everything, asks for both.
+set -e
+. /usr/share/debconf/confmodule
+
+# A setting's value in the file the postinst wrote, as the launcher reads it; empty without one.
+current() {
+	sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" /etc/lantern-display/lantern.txt 2>/dev/null | tail -n 1 |
+		tr -d '\r'
+}
+
+server=$(current server)
+if [ -n "$server" ]; then
+	db_set lantern-display/server "$server"
+fi
+rotate=$(current rotate)
+case "$rotate" in
+0 | 90 | 180 | 270) db_set lantern-display/rotate "$rotate" ;;
+esac
+db_input high lantern-display/server || true
+db_input medium lantern-display/rotate || true
+db_go || true

@@ -1,0 +1,15 @@
+// tsconfig.json: type-checks the web app, including the route types Next.js generates into .next/types.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    // Settings Next.js requires; it rewrites this file if they're missing.
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "plugins": [{ "name": "next" }],
+    // "@/..." imports from src/, as the shadcn/ui components expect (components.json).
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["next-env.d.ts", "src", "next.config.ts", ".next/types/**/*.ts"]
+}

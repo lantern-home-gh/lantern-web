@@ -1,0 +1,28 @@
+From: Offers <deals@shop.example>
+To: family@example.com
+Subject: 50% off everything
+Date: Fri, 23 Oct 2026 09:00:00 +0000
+Message-ID: <stranger-1@shop.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Don't miss out.
+--b1
+Content-Type: text/calendar; charset=utf-8; method=REQUEST
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Shop//Sale//EN
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:sale-1@shop.example
+DTSTAMP:20261023T090000Z
+DTSTART:20261030T090000Z
+DTEND:20261030T100000Z
+SUMMARY:Sale
+END:VEVENT
+END:VCALENDAR
+--b1--

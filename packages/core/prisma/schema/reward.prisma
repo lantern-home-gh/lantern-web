@@ -1,0 +1,55 @@
+// reward.prisma: the household's reward catalog: what members can spend their points on, who each reward is for, and
+// the reward each member is saving for.
+
+/// A reward, such as Movie night for 40 points: shown with an emoji or a picture, for the members it lists (or
+/// everyone who holds points), while it's active and any limit on how many are left allows.
+model Reward {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  title             String         @db.VarChar(100)
+  emoji             String?
+  // A picture copied from the library (PHO-1); SetNull, though a picture goes only once nothing uses it.
+  photoId           String?        @map("photo_id") @db.Uuid
+  photo             Photo?         @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  // In points; above zero (a CHECK in the migration).
+  cost              Int
+  // How many are left to give; null for no limit. Never below zero (a CHECK), and taken from on approval (RWD-4).
+  quantityRemaining Int?           @map("quantity_remaining")
+  // Off keeps it out of reach without deleting it.
+  active            Boolean        @default(true)
+  deletedAt         DateTime?      @map("deleted_at") @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  members           RewardMember[]
+  redemptions       Redemption[]
+  goals             SavingsGoal[]
+
+  @@map("reward")
+}
+
+/// A member a reward is for. A reward with none is for everyone who holds points.
+model RewardMember {
+  // Cascade both ways: the row says only that the two go together.
+  rewardId String @map("reward_id") @db.Uuid
+  reward   Reward @relation(fields: [rewardId], references: [id], onDelete: Cascade)
+  memberId String @map("member_id") @db.Uuid
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([rewardId, memberId])
+  @@index([memberId])
+  @@map("reward_member")
+}
+
+/// A member's savings goal (RWD-5): the reward they're saving for, one at a time, shown with their progress toward it.
+/// Read only while the reward is live and for them, so a reward deleted or changed since leaves no goal on screen.
+model SavingsGoal {
+  // Cascade: the goal is the member's, and means nothing without its reward.
+  memberId  String   @id @map("member_id") @db.Uuid
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  rewardId  String   @map("reward_id") @db.Uuid
+  reward    Reward   @relation(fields: [rewardId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([rewardId])
+  @@map("savings_goal")
+}

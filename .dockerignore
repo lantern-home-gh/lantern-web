@@ -1,0 +1,40 @@
+# .dockerignore: files never sent to a Docker build. It mirrors .gitignore, so builds see the files git sees and the
+# secrets in local .env files never reach an image. scripts/dockerignore.test.ts keeps the two in step.
+
+.git
+
+# Real environment files hold secrets; only the commented *.env.example files are tracked.
+**/.env
+**/.env.*
+# Each tracked .env.example by its path. NOTE: not `!**/.env.example`: a negation that can match anywhere makes BuildKit
+# open every excluded folder, and ./postgres, which the Postgres container owns, then fails the build (#27).
+!.env.example
+!deploy/.env.example
+!scripts/fixtures/headers/bad/.env.example
+!scripts/fixtures/headers/good/.env.example
+**/*.env
+
+# Runtime data written by the compose stacks.
+data
+postgres
+ollama
+
+# Dependencies and build output.
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/playwright-report
+**/test-results
+
+# Prisma Client, generated from the schema by `bun run generate`.
+packages/core/src/generated
+
+# Type references Next.js writes when it builds or generates route types.
+apps/web/next-env.d.ts
+
+# Signed-in browser states the E2E setup project saves for the other tests (docs/workspace.md).
+e2e/.auth
+
+# The Raspberry Pi display image build's output (scripts/build-pi-image.sh).
+out

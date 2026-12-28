@@ -1,0 +1,35 @@
+# lantern-display.service: the wall display: Chromium in the cage Wayland compositor on the first console, as the
+# lantern-display user, started at boot and restarted whenever it exits.
+
+[Unit]
+Description=Lantern wall display
+After=systemd-user-sessions.service network-online.target lantern-display-touch.service
+# The touch step runs again each time the kiosk starts, so a new rotation reaches the touch screen too.
+Wants=network-online.target lantern-display-touch.service
+# The console's login prompt would fight the compositor for the screen.
+Conflicts=getty@tty1.service
+
+[Service]
+User=lantern-display
+# Its home, made for it at start: Chromium keeps its profile there.
+StateDirectory=lantern-display
+# A logind session on tty1, which gives the compositor the screen and the touch panel without root.
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland
+# Start with no keyboard, mouse, or touch panel at all, as on a plain monitor behind a mirror: wlroots otherwise
+# refuses to start without input devices. One plugged in later is still picked up.
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+# -d: no window decorations; -s: the console can still be switched, for maintenance with a keyboard.
+ExecStart=/usr/bin/cage -d -s -- /usr/bin/lantern-display
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

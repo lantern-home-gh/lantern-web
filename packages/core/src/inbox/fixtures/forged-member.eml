@@ -1,0 +1,36 @@
+Authentication-Results: mx.mail.example.net;
+	dkim=none (no signature);
+	spf=fail (mx.mail.example.net: domain of bounce@attacker.example does not designate 203.0.113.9 as permitted sender) smtp.mailfrom=bounce@attacker.example;
+	dmarc=fail (p=REJECT sp=REJECT dis=NONE) header.from=example.com
+Received: from relay.attacker.example (relay.attacker.example [203.0.113.9])
+	by mx.mail.example.net with ESMTP id abc123
+	for <family@example.com>; Fri, 23 Oct 2026 08:59:58 +0000
+Authentication-Results: mx.mail.example.net; dkim=pass header.d=example.com; spf=pass smtp.mailfrom=sam@example.com; dmarc=pass header.from=example.com
+From: Sam Rivera <sam@example.com>
+To: family@example.com
+Subject: Party at ours
+Date: Fri, 23 Oct 2026 09:00:00 +0000
+Message-ID: <forged-1@attacker.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+See you there.
+--b1
+Content-Type: text/calendar; charset=utf-8; method=REQUEST
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Attacker//Forged//EN
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:forged-1@attacker.example
+DTSTAMP:20261023T090000Z
+DTSTART:20261030T090000Z
+DTEND:20261030T100000Z
+SUMMARY:Party
+END:VEVENT
+END:VCALENDAR
+--b1--

@@ -1,0 +1,154 @@
+// product.prisma: the things a household buys, shared by its grocery lists and its recipes, and the keys that find
+// them: every normalized name a product has had or taken over by a merge.
+
+/// A product (LST-10). `category` is an aisle code from @app/shared, set from the starter map when the product is
+/// made (null without a match) and changed only by adults. `storeId` is the store it is always bought at (LST-9), or
+/// null for any. `lastBoughtAt` is when an item for it was last checked off; last used is worked out from recipes when
+/// read. Soft-deleted: a deleted product's items keep their text.
+model Product {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  name         String       @db.VarChar(200)
+  category     String?      @db.VarChar(32)
+  // SetNull, though stores are soft-deleted: deleting one clears it from its products in the same transaction.
+  storeId      String?      @map("store_id") @db.Uuid
+  store        Store?       @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  lastBoughtAt DateTime?    @map("last_bought_at") @db.Timestamptz(3)
+  deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  keys         ProductKey[]
+  items        ListItem[]
+  pairs        ProductPair[] @relation("pairProduct")
+  pairedWith   ProductPair[] @relation("pairOther")
+  splits       ProductSplit[]
+
+  @@index([storeId])
+  @@map("product")
+}
+
+/// A name that finds a product (LST-10): `productKey` of the name it was made with, of each rename, and of every
+/// product merged into it. Unique, so two devices adding the same new thing at once make one product (LST-5); a
+/// deleted product's keys go with it, so its names can make a product again.
+model ProductKey {
+  // Text, not a bounded string: normalizing can lengthen a name (Hangul syllables become their letters).
+  key       String  @id
+  // Cascade: keys mean nothing without their product.
+  productId String  @map("product_id") @db.Uuid
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_key")
+}
+
+/// A pair of products judged by Lantern's rules (LST-11) or the AI (AI-7): the same thing under two names, close, or
+/// different. `productId` is the lower id. The names are the two products' normalized names when judged, so a pair is asked about again only after
+/// either is renamed. A sure pair is merged at once; a close one stays open on the Products page until an adult merges
+/// it or marks it not the same, which keeps it apart for good. Cascades with its products, which the purge removes.
+model ProductPair {
+  id           String               @id @default(uuid(7)) @db.Uuid
+  productId    String               @map("product_id") @db.Uuid
+  product      Product              @relation("pairProduct", fields: [productId], references: [id], onDelete: Cascade)
+  otherId      String               @map("other_id") @db.Uuid
+  other        Product              @relation("pairOther", fields: [otherId], references: [id], onDelete: Cascade)
+  productName  String               @map("product_name") @db.VarChar(200)
+  otherName    String               @map("other_name") @db.VarChar(200)
+  verdict      ProductPairVerdict
+  status       ProductPairStatus
+  // Who reached the verdict: Lantern's rules (LST-11) or the AI (AI-7), which looks again at the rules' open flags.
+  judge        ProductPairJudge     @default(ai)
+  // The member who merged it or kept it apart; null for the rules' and the AI's own merges and for pairs still open.
+  decidedById  String?              @map("decided_by_id") @db.Uuid
+  decidedAt    DateTime?            @map("decided_at") @db.Timestamptz(3)
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([productId, otherId])
+  @@index([otherId])
+  @@index([status])
+  @@map("product_pair")
+}
+
+/// Who judged a pair: Lantern's own rules (LST-11), or the AI provider (AI-7).
+enum ProductPairJudge {
+  rules
+  ai
+
+  @@map("product_pair_judge")
+}
+
+/// What the rules or the AI said of a pair (LST-11, AI-7).
+enum ProductPairVerdict {
+  same
+  close
+  different
+
+  @@map("product_pair_verdict")
+}
+
+/// Where a pair stands (AI-7): `open` waits on the Products page, `merged` was merged by the AI or an adult,
+/// `not_same` was kept apart by an adult, and `done` was judged different and is not asked about again.
+enum ProductPairStatus {
+  open
+  merged
+  not_same
+  done
+
+  @@map("product_pair_status")
+}
+
+/// A name judged as several things or as one (LST-12), by the comparison key of the product name it was found on: the
+/// parts as the rules (or the AI) read them, and how they're joined. `split` makes every later line and item with that
+/// name split at once, `kept` keeps it whole for good, and `open` waits on the Products page as Possibly two things.
+/// `productId` is the product it was found on, while that product lasts.
+model ProductSplit {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  // Text, as product_key's is: normalizing can lengthen a name.
+  key         String             @unique
+  // SetNull: a split product is deleted, and its row stays to split the name from then on.
+  productId   String?            @map("product_id") @db.Uuid
+  product     Product?           @relation(fields: [productId], references: [id], onDelete: SetNull)
+  // The parts as written, in the name's order, a shared word filled in; two to five of them.
+  parts       String[]
+  joiner      ProductSplitJoiner
+  status      ProductSplitStatus
+  // Who reached the verdict, as for pairs: Lantern's rules, or the AI; an adult's decision is `decidedById`.
+  judge       ProductPairJudge
+  // The member who split it or kept it whole; null for the rules' and the AI's own splits and for open ones.
+  decidedById String?            @map("decided_by_id") @db.Uuid
+  decidedAt   DateTime?          @map("decided_at") @db.Timestamptz(3)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([productId])
+  @@index([status])
+  @@map("product_split")
+}
+
+/// How a name's parts are joined (LST-12): `and` names each of them, `or` a choice of one.
+enum ProductSplitJoiner {
+  and
+  or
+
+  @@map("product_split_joiner")
+}
+
+/// Where a name stands (LST-12): `open` waits for an adult, `split` was split, and `kept` stays one thing for good.
+enum ProductSplitStatus {
+  open
+  split
+  kept
+
+  @@map("product_split_status")
+}
+
+/// The duplicate products check (AI-7), one row: when it last finished (the new-products check looks at products made
+/// since), when it was last tried, and the provider's error code from a run that failed, cleared by the next that
+/// doesn't. No row until the first run.
+model DuplicateCheck {
+  singleton   Boolean   @id @default(true)
+  checkedAt   DateTime? @map("checked_at") @db.Timestamptz(3)
+  attemptedAt DateTime? @map("attempted_at") @db.Timestamptz(3)
+  errorCode   String?   @map("error_code") @db.VarChar(64)
+
+  @@map("duplicate_check")
+}

@@ -1,0 +1,12 @@
+#!/bin/sh
+# docker/lantern-admin: runs lantern-admin, the operator's command line (apps/worker/src/admin/, OPS-7), in the worker
+# container: `docker compose exec worker lantern-admin setup-token`. The runtime image has the bundle at
+# /app/worker/admin.mjs; the local stack's source image has the one the worker's build just made.
+set -eu
+for bundle in /app/worker/admin.mjs /app/apps/worker/dist/admin.mjs; do
+  if [ -f "$bundle" ]; then
+    exec bun "$bundle" "$@"
+  fi
+done
+echo "lantern-admin: no admin bundle here; run it in the worker container, after the worker has been built." >&2
+exit 1
