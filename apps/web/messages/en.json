@@ -2346,6 +2346,13 @@
       "version": "Lantern {version}",
       "close": "Close",
       "versions": {
+        "1_0_0-beta_10": {
+          "comments": "Lists and to-dos: talk an item over, or paste a link to the one you found, with Add a comment in its menu.",
+          "recipes": "Recipes: add one from an Instagram, Facebook, or YouTube link, and upload a photo of your own.",
+          "skip": "Chores: an adult can hold a chore's check to skip it for the day.",
+          "receipts": "Budget: add a receipt to a transaction that's already there.",
+          "holiday": "Holiday mode: an admin can turn on snow for the winter holidays in Settings, under Household."
+        },
         "1_0_0-beta_9": {
           "choresWeek": "Chores: choose Week to see everyone's chores for the whole week.",
           "picture": "More: upload a photo of yourself under Your picture.",

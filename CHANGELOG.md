@@ -2,6 +2,53 @@
 
 What each version of Lantern Home changed, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html), with each beta numbered `X.Y.Z-beta.N` before the release it leads to.
 
+## [1.0.0-beta.10] - 2026-12-28
+
+Lantern can be installed from GitHub. Lists get comments with links and pictures, recipes come in from Instagram, Facebook, and YouTube, a transaction can keep its receipt, and there's snow for the winter holidays. Phone apps from beta.9 keep working with this version. Rebuild the app with it to get the new screens.
+
+### Upgrading
+
+- **Lantern has a public address now.** Its files are at `github.com/lantern-home-gh/lantern-web` and its image is `ghcr.io/lantern-home-gh/lantern-web:latest`. If your `.env` names another address in `APP_IMAGE`, change it to that one. The install and upgrade guides use both.
+- **The database changes in this version.** To go back to an earlier one, restore the backup Lantern makes before it upgrades, as the upgrade guide says.
+- **One new setting, `APP_IMPORT_REPORTS_URL`,** which you can leave out. Set it empty to turn off questions about recipe imports (below).
+
+### Added
+
+- **Comments on list items and to-dos.** Choose **Add a comment** in an item's menu to talk it over or paste a link to the one you found. An item with comments shows how many it has. A link shows as a card. An admin can turn on **Show previews of links** in **Settings → Household**, and then the card has the page's picture and title. Some shops don't let Lantern read their pages, so their cards have no picture.
+- **Recipes from Instagram, Facebook, and YouTube.** Paste a post's or a video's link, as you can with TikTok, and the recipe in its caption or description is saved with its cover photo.
+- **A recipe's cover photo.** Upload one in the recipe's editor, or replace the one it has.
+- **A receipt for a transaction that's already there.** Open a transaction you paid and choose **Add a receipt…**. With AI set up, Lantern reads it and lists what's different from the transaction, for you to use or skip.
+- **Skip a chore.** In the app, an adult holds a chore's check and chooses **Skipped**. It earns no stars, and it isn't counted as missed.
+- **Holiday mode,** in **Settings → Household**. **Winter holidays** brings snow to wall displays and to Home in the app, and a sleigh now and then.
+- **Help improve recipe import.** When you fix a recipe that came from a link, Lantern may ask to send Lantern Home the link, the caption, what it read, and what you saved. It asks at most once a week and sends nothing unless you agree. An admin can have every fix sent without asking, in **Settings → Household**. That's off to start with.
+
+### Changed
+
+- **Editing a list item or a to-do** opens in a dialog, not in the middle of the list, and dialogs ease out as they close.
+- **Home's to-dos card on a phone** is simpler. The due day is a button in words, and to-dos stand under their due headings.
+- **A chore you check off** slides down to the done ones, rather than disappearing and coming back.
+- **The budget's Month page** no longer has a quick add card at the top. Add to a category by opening it. **Add a transaction** and **Receipt…** are on the **Transactions** page.
+- **Scroll bars** are thin and take the theme's colours.
+- **After wrong passwords on your own server,** the wait is 10 seconds, not 15 minutes, in the phone app and when you change your password.
+
+### Fixed
+
+- **Photos in the phone app** load again after the app has been in the background overnight.
+- **Home's order on a phone,** set in **Customise**, stays as you saved it.
+- **An Immich photo whose files went missing,** such as after a restore without the photos folder, is downloaded again.
+
+### Known limits in this beta
+
+- **No notice of new versions** for an install from GitHub yet. Look at this changelog now and then.
+- **The Raspberry Pi image and the mini PC's display package** aren't available to download yet. Their guides show how to make them.
+- **Not here yet:** a phone app from the app stores (for now, add Lantern to the Home Screen from the browser), and two-way calendar sync (Google, Apple, and Proton calendars come in read only).
+- **The budget** has one currency for the whole household, and statements come in as CSV files only.
+- **Email invitations** need a mailbox with IMAP and an app password: Gmail, iCloud Mail, and Fastmail work, and Outlook.com and Proton Mail don't.
+- **Keyboard use:** a few places can still lose the focus: moving or deleting a list item from its menu, moving a meal slot, and the wall display's PIN pad.
+- **A change being saved as the page reloads** can be lost without a notice (#1513). After reloading in the middle of saving, check the change is there.
+- **Home's arrangement for This device** is kept in that browser only: it isn't backed up, and clearing the site's data forgets it.
+- **The editor colour themes** aren't checked for contrast.
+
 ## [1.0.0-beta.9] - 2026-12-01
 
 A week of chores at a glance, a photo of yourself as your picture, plan ahead in Meals, refunds and repayments tied to what they pay back, a choice of budget charts, editor colour themes, and screens that show their shape while they load. Phone apps from beta.7 keep working with this version. Rebuild the app with it to get the new screens.

@@ -12,14 +12,28 @@ A Raspberry Pi is a small, cheap computer that fits behind a screen. With Lanter
 - a screen: one with HDMI, or the official Raspberry Pi Touch Display 2;
 - a microSD card of 16 GB or more, and a computer that can write to it;
 - [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on that computer;
-- Lantern's secure address ([Reach Lantern from every phone](../start/https.md)), and the address of the release page, `https://GITEA_HOST/OWNER/lantern-web/releases`.
+- Lantern's secure address ([Reach Lantern from every phone](../start/https.md));
+- a Linux computer to make the display image on, with Git, `xz`, [Bun](https://bun.sh), Docker running as root, and about 30 GB free.
+
+The display image isn't available to download yet, so you make it first, which takes about an hour. If that's more than you want to do, use a mini PC or a tablet ([Choosing a wall screen](../displays.md)).
+
+## Make the display image
+
+On the Linux computer, download Lantern's files and make the image:
+
+```sh
+git clone --depth 1 --branch main https://github.com/lantern-home-gh/lantern-web.git lantern-files
+lantern-files/scripts/build-pi-image.sh 1.0.0
+```
+
+When it's done, `lantern-display-1.0.0-arm64.img.xz` is in the folder `lantern-files/out/pi-image`.
 
 ## Write the memory card
 
-1. From the release page, download the display image, `lantern-display-1.0.0-arm64.img.xz`.
+1. Copy the image, `lantern-display-1.0.0-arm64.img.xz`, to the computer with Raspberry Pi Imager, unless you made it there.
 2. Put the microSD card in your computer, and open Raspberry Pi Imager.
 3. Under **Choose Device**, choose your Pi.
-4. Under **Choose OS**, choose **Use custom**, and pick the image you downloaded.
+4. Under **Choose OS**, choose **Use custom**, and pick the image you made.
 5. Under **Choose Storage**, choose the microSD card.
 6. Choose **Next**. When Imager offers to change settings, choose **Edit settings**:
    - set a user name and password of your own;
@@ -83,6 +97,5 @@ To change the address or the rotation later, edit `lantern.txt` on the card the 
 - **The screen shows an error page instead of Lantern.** The Pi can't reach Lantern. Check the Wi-Fi name and password from step 6, or the cable, and that Tailscale is connected.
 - **The Pi freezes now and then, or shows a lightning bolt.** Its power supply is too weak. Use the official one.
 - **The picture or touch is the wrong way round.** Use the other quarter turn in `rotate=`: **90** instead of **270**, or the other way.
-- **There's no image on the release page.** Pi images come with Lantern's releases. Use a mini PC or a tablet meanwhile ([Choosing a wall screen](../displays.md)).
 
 **Next:** [A screen nobody touches](no-touch.md).

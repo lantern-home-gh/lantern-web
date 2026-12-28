@@ -11,7 +11,7 @@ A mini PC behind a monitor or a TV makes a big, reliable wall display. With Lant
 - a mini PC, a NUC, or an old laptop, with a screen, and a keyboard for setting it up;
 - a USB stick of 2 GB or more, and another computer to prepare it;
 - Lantern's secure address ([Reach Lantern from every phone](../start/https.md));
-- the display package for your Lantern version, `lantern-display_1.0.0_all.deb`, from the release page at `https://GITEA_HOST/OWNER/lantern-web/releases`.
+- your Lantern server, or another computer with Docker and Git, to make the display package on.
 
 ## Install Debian
 
@@ -37,21 +37,33 @@ Skip this if Lantern has a web address of its own ([Reverse proxy and HTTPS](../
 
 ## Install Lantern's display package
 
-8. Copy the display package onto the mini PC, for example on a USB stick, or download it there with `wget` and its address from the release page.
-9. Install it, with your package's name:
+The package isn't available to download yet, so you make it first. It takes a minute or two.
+
+8. On your Lantern server, download Lantern's files and make the package:
 
    ```sh
-   sudo apt install ./lantern-display_1.0.0_all.deb
+   git clone --depth 1 --branch main https://github.com/lantern-home-gh/lantern-web.git lantern-files
+   lantern-files/scripts/build-display-package.sh 1.0.0
    ```
 
-   It asks for **Lantern server address**.
+   The last line says `Built out/display/lantern-display_1.0.0_all.deb`.
 
-10. Type Lantern's address, the one you open the app at, such as `https://lantern-server.tail1234.ts.net`.
-11. It asks for **Screen rotation, in degrees**. Choose **0** for a screen the usual way up.
+9. Find `lantern-display_1.0.0_all.deb` in the folder `lantern-files/out/display`.
+10. Copy that file onto the mini PC, for example on a USB stick.
+11. Install it, with your package's name:
+
+    ```sh
+    sudo apt install ./lantern-display_1.0.0_all.deb
+    ```
+
+    It asks for **Lantern server address**.
+
+12. Type Lantern's address, the one you open the app at, such as `https://lantern-server.tail1234.ts.net`.
+13. It asks for **Screen rotation, in degrees**. Choose **0** for a screen the usual way up.
 
     It installs the browser it needs, and finishes.
 
-12. Restart:
+14. Restart:
 
     ```sh
     sudo reboot
@@ -59,7 +71,7 @@ Skip this if Lantern has a web address of its own ([Reverse proxy and HTTPS](../
 
     The mini PC starts straight into Lantern, showing **Pair this display** with a code.
 
-13. Pair it from your phone or computer: **Displays → Pair a display**, then the code and a name ([Put Lantern on the wall](../start/wall.md#pair-it)).
+15. Pair it from your phone or computer: **Displays → Pair a display**, then the code and a name ([Put Lantern on the wall](../start/wall.md#pair-it)).
 
     The screen shows Lantern's Home.
 

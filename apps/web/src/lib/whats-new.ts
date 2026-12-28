@@ -27,6 +27,16 @@ export interface WhatsNewEntry {
 /** Every release's entry, newest first. A release with nothing to tell families has none. */
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    version: "1.0.0-beta.10",
+    items: [
+      "1_0_0-beta_10.comments",
+      "1_0_0-beta_10.recipes",
+      "1_0_0-beta_10.skip",
+      "1_0_0-beta_10.receipts",
+      "1_0_0-beta_10.holiday",
+    ],
+  },
+  {
     version: "1.0.0-beta.9",
     items: [
       "1_0_0-beta_9.choresWeek",
