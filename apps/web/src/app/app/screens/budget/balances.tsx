@@ -294,16 +294,20 @@ function SettleForm({
 }
 
 /**
- * The Month page's line under At a glance: each balance in a few words, or nothing with none.
+ * The Month page's line under At a glance, and Home's This month card's: each balance in a few words, or nothing with
+ * none.
+ *
+ * @param props - The line.
+ * @param props.className - Its type size, body unless given: Home's card writes it as a caption (#2094).
  */
-export function BalancesLine() {
+export function BalancesLine({ className }: { readonly className?: string } = {}) {
   const t = useTranslations("app.budget.balances");
   const money = useBudgetMoney();
   const balances = (useBudgetBalances(true).data ?? []).filter((balance) => balance.amount !== 0);
   const members = useMembers("all").data ?? [];
   if (balances.length === 0) return null;
   return (
-    <p className="text-body text-text-muted">
+    <p className={cn("text-body text-text-muted", className)}>
       {balances
         .map((balance) =>
           t(direction(balance.amount), {

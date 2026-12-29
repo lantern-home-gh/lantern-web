@@ -1,9 +1,16 @@
-// budget-glance.test.ts: the This month card's last entry and pace line: the points, the summary, and the words for
-// when something was entered.
+// budget-glance.test.ts: the This month card's last entry, the categories over budget in its short line, and the pace
+// line: the points, the summary, and the words for when something was entered.
 
 import { Temporal } from "@app/shared";
 import { describe, expect, it } from "vitest";
-import { enteredWhen, lastEntryOf, paceLine, paceSummary, type PaceWords } from "./budget-glance";
+import {
+  enteredWhen,
+  lastEntryOf,
+  overNames,
+  paceLine,
+  paceSummary,
+  type PaceWords,
+} from "./budget-glance";
 
 const day = (text: string) => Temporal.PlainDate.from(text);
 const money = (minor: number) => `£${String(minor / 100)}`;
@@ -116,5 +123,23 @@ describe("the last entry", () => {
     expect(lastEntryOf(undefined, [], now)).toBeUndefined();
     expect(lastEntryOf(server, ["Bakery", null], now)).toEqual({ enteredAt: now, payee: null });
     expect(lastEntryOf(null, ["Bakery"], now)).toEqual({ enteredAt: now, payee: "Bakery" });
+  });
+});
+
+describe("overNames", () => {
+  const more = (count: number) => `${String(count)} more`;
+
+  // #2094: seven categories over budget took three lines of the card on a phone.
+  it("BUD-6: names the two furthest over and counts the rest", () => {
+    expect(overNames(["Shopping", "Travel", "Pets", "Gifts", "Internet"], more, "en")).toBe(
+      "Shopping, Travel, and 3 more",
+    );
+  });
+
+  it("BUD-6: names a third rather than saying 1 more", () => {
+    expect(overNames(["Shopping", "Travel", "Pets"], more, "en")).toBe(
+      "Shopping, Travel, and Pets",
+    );
+    expect(overNames(["Shopping"], more, "en")).toBe("Shopping");
   });
 });

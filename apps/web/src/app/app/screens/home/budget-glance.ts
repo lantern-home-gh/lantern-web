@@ -1,7 +1,8 @@
-// budget-glance.ts: the This month card's own reading of the budget, pure: when the adult last entered something, and
-// this month's spending against the plan's pace, with the chart's summary in words.
+// budget-glance.ts: the This month card's own reading of the budget, pure: when the adult last entered something, the
+// categories over budget in a short line, and this month's spending against the plan's pace, with the chart's summary.
 
-// DASH-3, #1821 (docs/decisions/1821-budget-card.md).
+// DASH-3, #1821 (docs/decisions/1821-budget-card.md); the short line over budget, #2094
+// (docs/decisions/2094-budget-card-parts.md).
 
 import type { BudgetLastEntry, Temporal } from "@app/shared";
 
@@ -52,6 +53,30 @@ export function enteredWhen(
   // A clock a little ahead of the server's can't make an entry tomorrow's.
   const days = Math.max(0, day.until(today, { largestUnit: "day" }).days);
   return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-days, "day");
+}
+
+/** How many categories over budget the card names before it counts the rest (#2094). */
+export const OVER_NAMED = 2;
+
+/**
+ * The categories over budget as the card lists them, so the line stays short: every one while there are at most three,
+ * else the two furthest over and how many more. Never "and 1 more", which takes as much room as the name would.
+ *
+ * @param names - The categories over budget, the furthest over first.
+ * @param more - Words for how many more: "5 more".
+ * @param locale - The household's locale, for the list's commas and "and".
+ * @returns The list: "Shopping, Travel, and 5 more".
+ */
+export function overNames(
+  names: readonly string[],
+  more: (count: number) => string,
+  locale: string,
+): string {
+  const shown =
+    names.length <= OVER_NAMED + 1
+      ? names
+      : [...names.slice(0, OVER_NAMED), more(names.length - OVER_NAMED)];
+  return new Intl.ListFormat(locale).format(shown);
 }
 
 /** One day on the chart: the running total spent by its end (null after today) and the plan's pace by then. */
