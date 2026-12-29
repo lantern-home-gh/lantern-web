@@ -21,6 +21,7 @@ import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useOccurrences } from "@/lib/queries";
+import { usePressed } from "@/lib/use-pressed";
 import { appPath, navigate } from "../../router";
 import { ConfirmDialog, failureOf } from "../family/dialogs";
 import { useCreateMemberRule, useDeleteMemberRule, useUpdateMemberRule } from "./mutations";
@@ -56,7 +57,8 @@ export function RuleEditor({ rule, rules, members }: RuleEditorProps) {
   const create = useCreateMemberRule();
   const update = useUpdateMemberRule();
   const remove = useDeleteMemberRule();
-  const pending = create.isPending || update.isPending;
+  const press = usePressed(create.isPending || update.isPending);
+  const saving = press("save");
   const position = rule === undefined ? -1 : rules.findIndex((r) => r.id === rule.id);
 
   // The next 30 days from now, as the preview's window; fixed for the editor's life so the query key is stable.
@@ -178,8 +180,8 @@ export function RuleEditor({ rule, rules, members }: RuleEditorProps) {
             {t(`failures.${failure}`)}
           </p>
         )}
-        <Button type="submit" disabled={pending} className="self-start">
-          {pending
+        <Button type="submit" className="self-start" {...saving}>
+          {saving.pending
             ? t("editor.saving")
             : rule === undefined
               ? t("editor.create")
@@ -220,20 +222,20 @@ export function RuleEditor({ rule, rules, members }: RuleEditorProps) {
               <IconButton
                 label={t("editor.moveUp")}
                 variant="secondary"
-                disabled={position <= 0 || update.isPending}
-                onClick={() => {
+                {...press("up", () => {
                   void move(-1);
-                }}
+                })}
+                disabled={position <= 0 || update.isPending}
               >
                 <ArrowUpIcon />
               </IconButton>
               <IconButton
                 label={t("editor.moveDown")}
                 variant="secondary"
-                disabled={position >= rules.length - 1 || update.isPending}
-                onClick={() => {
+                {...press("down", () => {
                   void move(1);
-                }}
+                })}
+                disabled={position >= rules.length - 1 || update.isPending}
               >
                 <ArrowDownIcon />
               </IconButton>

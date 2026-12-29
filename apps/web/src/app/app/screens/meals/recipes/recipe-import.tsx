@@ -91,7 +91,7 @@ export function RecipeLinkForm({
                 onImport(pasted);
               }}
             />
-            <Button type="submit" disabled={pending || offline || link.trim() === ""}>
+            <Button type="submit" pending={pending} disabled={offline || link.trim() === ""}>
               {t("get")}
             </Button>
           </div>

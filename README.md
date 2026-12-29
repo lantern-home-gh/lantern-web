@@ -6,7 +6,7 @@
 
 <p align="center">
   A calendar, chore list, grocery list, and meal planner for a household, running on your own server.<br>
-  You use it on a wall display, a computer, or a phone.
+  You use it on a wall display, a computer, a tablet, or a phone.
 </p>
 
 <p align="center">
@@ -77,7 +77,7 @@ You need a computer that stays on and runs Docker with its Compose plugin, on am
 1. Read [Before you start](docs/guide/start/before-you-start.md).
 2. [Install Lantern Home](docs/guide/start/install.md).
 3. [Set up your household](docs/guide/start/set-up.md).
-4. [Open it on every phone](docs/guide/start/https.md), over HTTPS.
+4. [Set up a secure address](docs/guide/start/https.md), for notifications and for using it away from home.
 5. [Put it on the wall](docs/guide/start/wall.md), if you want a wall display.
 
 All the guides are at [lanternhome.org/docs](https://lanternhome.org/docs/) and in [`docs/guide/`](docs/guide/index.md).

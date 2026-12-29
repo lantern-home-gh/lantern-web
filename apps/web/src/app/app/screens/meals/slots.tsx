@@ -250,7 +250,7 @@ export function SlotsPage() {
                 }}
               />
             </div>
-            <Button type="submit" disabled={create.isPending || added.trim() === ""}>
+            <Button type="submit" pending={create.isPending} disabled={added.trim() === ""}>
               {t("add")}
             </Button>
           </form>

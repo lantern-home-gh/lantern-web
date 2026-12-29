@@ -115,7 +115,7 @@ Or choose **Send back**. The chore goes back to their column, to be done again.
 
 On a wall display, everyone ticks chores the same way, and anyone's chores ask **Who did it?**. Adding or changing a chore there asks for an adult's PIN first. To keep a chore off the display, turn off its **Show on displays**.
 
-Each person can get a notification when a timed chore is due ([Use Lantern on your phone](../start/phone.md#turn-on-notifications)).
+Each person can get a notification when a timed chore is due ([Use Lantern on your phone or tablet](../start/phone.md#turn-on-notifications)).
 
 ## Common problems
 

@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { SettingsSection } from "@/components/settings-section";
 import { Button } from "@/components/ui/button";
 import { useHiddenEvents } from "@/lib/queries";
+import { usePressed } from "@/lib/use-pressed";
 import { useUpdateEvent } from "../calendar/mutations";
 
 export interface HiddenEventsProps {
@@ -17,6 +18,7 @@ export function HiddenEvents({ calendarId }: HiddenEventsProps) {
   const t = useTranslations("app.calendars.subscription");
   const hidden = useHiddenEvents(calendarId);
   const update = useUpdateEvent();
+  const press = usePressed(update.isPending);
   const events = hidden.data ?? [];
   return (
     <SettingsSection title={t("hiddenTitle")}>
@@ -32,10 +34,9 @@ export function HiddenEvents({ calendarId }: HiddenEventsProps) {
                 type="button"
                 variant="outline"
                 aria-label={t("showLabel", { title: event.title })}
-                disabled={update.isPending}
-                onClick={() => {
+                {...press(event.id, () => {
                   void update.mutateAsync({ id: event.id, body: { hidden: false } });
-                }}
+                })}
               >
                 {t("show")}
               </Button>

@@ -6,6 +6,7 @@ import type { Aisle, ProductPair } from "@app/shared";
 import { useTranslations } from "next-intl";
 import { LIST_CARD } from "@/components/settings-section";
 import { Button } from "@/components/ui/button";
+import { usePressed } from "@/lib/use-pressed";
 
 export interface DuplicatePairsProps {
   readonly pairs: readonly ProductPair[];
@@ -29,6 +30,7 @@ export interface DuplicatePairsProps {
 export function DuplicatePairs(props: DuplicatePairsProps) {
   const { pairs, categoryName, onKeep, onNotSame, busy = false } = props;
   const t = useTranslations("app.lists.products.duplicates");
+  const press = usePressed(busy);
   if (pairs.length === 0) return null;
   return (
     <section aria-labelledby="products-duplicates" className="flex flex-col gap-2">
@@ -62,10 +64,9 @@ export function DuplicatePairs(props: DuplicatePairsProps) {
                 <Button
                   key={product.id}
                   size="sm"
-                  disabled={busy}
-                  onClick={() => {
+                  {...press(`${pair.id}/${product.id}`, () => {
                     onKeep(pair, product.id);
-                  }}
+                  })}
                 >
                   {t("keep", { name: product.name })}
                 </Button>
@@ -73,14 +74,13 @@ export function DuplicatePairs(props: DuplicatePairsProps) {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={busy}
                 aria-label={t("notSameFor", {
                   first: pair.products[0].name,
                   second: pair.products[1].name,
                 })}
-                onClick={() => {
+                {...press(`${pair.id}/not-same`, () => {
                   onNotSame(pair);
-                }}
+                })}
               >
                 {t("notSame")}
               </Button>

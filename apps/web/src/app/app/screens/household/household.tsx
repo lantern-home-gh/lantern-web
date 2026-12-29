@@ -609,7 +609,7 @@ function HouseholdForm({ household }: { readonly household: Household }) {
         </p>
       )}
       <div className="flex items-center gap-4">
-        <Button type="submit" disabled={update.isPending}>
+        <Button type="submit" pending={update.isPending}>
           {update.isPending ? t("saving") : t("save")}
         </Button>
         <p role="status" className="text-body text-text-muted">

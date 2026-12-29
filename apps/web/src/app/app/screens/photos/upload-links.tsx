@@ -136,7 +136,7 @@ function UploadLinksPage() {
             }))}
           />
         </div>
-        <Button type="submit" disabled={name.trim() === "" || create.isPending}>
+        <Button type="submit" pending={create.isPending} disabled={name.trim() === ""}>
           {create.isPending ? t("making") : t("make")}
         </Button>
       </form>

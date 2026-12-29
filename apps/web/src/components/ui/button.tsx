@@ -1,10 +1,15 @@
-// button.tsx: shadcn/ui's Button on Base UI, Maia style. On the display, globals.css raises it to the 56 px touch target.
+// button.tsx: shadcn/ui's Button on Base UI, Maia style, with a spinner while what it asked for is on its way. On the
+// display, globals.css raises it to the 56 px touch target.
+"use client";
+
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
+import { useHeld } from "@/lib/use-held";
 import { cn } from "@/lib/utils";
+import { Spinner } from "./spinner";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-4xl border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-4xl border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -41,18 +46,62 @@ const buttonVariants = cva(
   },
 );
 
-/** A button; `render` swaps the element, as for links. Sizes: default 36 px, xs 24, sm 32, lg 40, and the square icon sizes; the display raises them to 56 px. */
+/** The least time the spinner shows, in ms: half a turn, so a quick answer doesn't make it flicker. */
+const SPINNER_MS = 500;
+
+/**
+ * The look while the spinner shows: at full strength rather than faded, since it's working and not unavailable, and with
+ * the button's own icon out of the way, so the spinner takes its room.
+ */
+const PENDING = "data-spinning:opacity-100 data-spinning:[&>svg:not([data-slot=spinner])]:hidden";
+
+type ButtonProps = ButtonPrimitive.Props &
+  VariantProps<typeof buttonVariants> & {
+    /**
+     * What a press asked for is on its way: the spinner shows, for half a second at least, and the button can't be
+     * pressed. A button given this at all, `false` included, keeps the focus while it's unavailable for any reason.
+     */
+    readonly pending?: boolean;
+    /** Can be pressed again while `pending`, for a write that queues: the next can be made while this one goes. */
+    readonly pressableWhilePending?: boolean;
+  };
+
+/**
+ * A button; `render` swaps the element, as for links. Sizes: default 36 px, xs 24, sm 32, lg 40, and the square icon
+ * sizes; the display raises them to 56 px. One that waits for the server takes `pending` (#2089).
+ */
 function Button({
   className,
   variant = "default",
   size = "default",
+  pending,
+  pressableWhilePending = false,
+  disabled = false,
+  focusableWhenDisabled = pending !== undefined,
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: ButtonProps) {
+  const spinning = useHeld(pending === true, SPINNER_MS);
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      data-spinning={spinning ? "" : undefined}
+      aria-busy={pending === true ? true : undefined}
+      disabled={disabled || (pending === true && !pressableWhilePending)}
+      focusableWhenDisabled={focusableWhenDisabled}
+      className={cn(buttonVariants({ variant, size }), PENDING, className)}
       {...props}
+      // Only while it shows: children given here, even none, would replace those of a `render` element.
+      {...(spinning && {
+        children: (
+          <>
+            <Spinner
+              data-icon="inline-start"
+              className={size === "xs" || size === "icon-xs" ? "size-3" : undefined}
+            />
+            {props.children}
+          </>
+        ),
+      })}
     />
   );
 }

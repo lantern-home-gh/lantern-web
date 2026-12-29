@@ -7,7 +7,7 @@ sidebar:
 
 Any screen with a modern web browser can be Lantern's wall display. This page helps you choose one, and keep it going for years. [Put Lantern on the wall](start/wall.md) covers the basics of pairing any screen.
 
-**What you need first:** Lantern set up with a secure address ([Reach Lantern from every phone](start/https.md)). Over a plain address, a wall screen can't stay awake.
+**What you need first:** Lantern set up with a secure address ([Set up a secure address](start/https.md)). Over a plain address, a wall screen can't stay awake.
 
 ## Which screen
 

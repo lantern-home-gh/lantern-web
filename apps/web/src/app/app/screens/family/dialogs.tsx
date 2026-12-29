@@ -227,7 +227,7 @@ export function FormDialog({
           >
             {t("dialogs.cancel")}
           </Button>
-          <Button type="submit" className="flex-1 sm:flex-none" disabled={pending}>
+          <Button type="submit" className="flex-1 sm:flex-none" pending={pending}>
             {pending ? t("dialogs.saving") : submitLabel}
           </Button>
         </ResponsiveDialogFooter>
@@ -424,7 +424,7 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>{t("dialogs.cancel")}</AlertDialogCancel>
           <Button
-            disabled={pending}
+            pending={pending}
             onClick={() => {
               void confirm();
             }}

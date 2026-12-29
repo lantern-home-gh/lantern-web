@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-Getting started gives Lantern a secure address through Tailscale, which keeps it private to your own devices ([Reach Lantern from every phone](start/https.md)). This page is the other way: a web address of your own, such as `lantern.example.com`, reachable from anywhere without Tailscale, with HTTPS from a **reverse proxy**, a program that takes the web's secure requests and passes them to Lantern.
+Getting started gives Lantern a secure address through Tailscale, which keeps it private to your own devices ([Set up a secure address](start/https.md)). This page is the other way: a web address of your own, such as `lantern.example.com`, reachable from anywhere without Tailscale, with HTTPS from a **reverse proxy**, a program that takes the web's secure requests and passes them to Lantern.
 
 You need this for Google Calendar or Proton to read Lantern's calendar feed, or to link with a household that isn't in your Tailscale network. It's more work, and it puts Lantern's sign-in page on the internet, so every login needs a strong password.
 

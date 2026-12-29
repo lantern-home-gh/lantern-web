@@ -97,7 +97,8 @@ export function RewardCard({
         {onRequest !== undefined && (
           <FocusableButton
             size="sm"
-            disabled={busy || state.kind !== "available"}
+            pending={busy}
+            disabled={state.kind !== "available"}
             onClick={onRequest}
           >
             {t("request")}

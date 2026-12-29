@@ -8,8 +8,8 @@ sidebar:
 A plain monitor with no touch screen, keyboard, or mouse makes a good wall display too: behind a two-way mirror, high on a kitchen wall, or in a hallway, showing the day. This page sets one up so it shows everything with nothing to tap.
 
 **What you need first:**
-- the screen set up as a wall display, such as with a mini PC or a Raspberry Pi ([Choosing a wall screen](../displays.md)), and paired: the pairing code shows on the screen, and you enter it on your phone ([Put Lantern on the wall](../start/wall.md));
-- you signed in to Lantern as an admin, on your phone or computer.
+- the screen set up as a wall display, such as with a mini PC or a Raspberry Pi ([Choosing a wall screen](../displays.md)), and paired: the pairing code shows on the screen, and you enter it on another device ([Put Lantern on the wall](../start/wall.md));
+- you signed in to Lantern as an admin, on that other device.
 
 ## Set it up for no touch
 

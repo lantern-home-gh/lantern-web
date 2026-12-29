@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
  * @param props.words.merge - "Merge into Costco".
  * @param props.words.notSame - "Not the same".
  * @param props.words.notSameLabel - The Not the same button's name, naming both.
+ * @param props.pending - Not the same is on its way.
  * @param props.onMerge - Opens the merge's confirmation.
  * @param props.onNotSame - Marks them not the same.
  */
@@ -22,6 +23,7 @@ export function MergeSuggestion({
   keep,
   merge,
   words,
+  pending = false,
   onMerge,
   onNotSame,
 }: {
@@ -33,6 +35,7 @@ export function MergeSuggestion({
     readonly notSame: string;
     readonly notSameLabel: string;
   };
+  readonly pending?: boolean;
   readonly onMerge: () => void;
   readonly onNotSame: () => void;
 }) {
@@ -46,7 +49,13 @@ export function MergeSuggestion({
       <Button variant="outline" size="sm" onClick={onMerge}>
         {words.merge}
       </Button>
-      <Button variant="ghost" size="sm" aria-label={words.notSameLabel} onClick={onNotSame}>
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-label={words.notSameLabel}
+        pending={pending}
+        onClick={onNotSame}
+      >
         {words.notSame}
       </Button>
     </li>

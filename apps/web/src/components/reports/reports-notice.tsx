@@ -6,6 +6,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { usePressed } from "@/lib/use-pressed";
 import { ReportsChoice, type ReportsWords } from "./reports-choice";
 
 /** The notice's words, beside the choice's. */
@@ -23,7 +24,7 @@ export interface ReportsNoticeWords extends ReportsWords {
  * @param props - The notice.
  * @param props.words - Its words.
  * @param props.onAnswer - Takes the answer: send reports, or not.
- * @param props.pending - True while the answer is being saved, which holds the buttons.
+ * @param props.pending - True while the answer is being saved, which holds the buttons, the one pressed spinning.
  * @param props.failed - True when the last answer wasn't saved, which says so.
  */
 export function ReportsNotice({
@@ -37,6 +38,7 @@ export function ReportsNotice({
   readonly pending?: boolean;
   readonly failed?: boolean;
 }) {
+  const press = usePressed(pending);
   return (
     <section
       aria-labelledby="reports-notice-title"
@@ -52,20 +54,18 @@ export function ReportsNotice({
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          disabled={pending}
-          onClick={() => {
+          {...press("send", () => {
             onAnswer(true);
-          }}
+          })}
         >
           {words.send}
         </Button>
         <Button
           type="button"
           variant="outline"
-          disabled={pending}
-          onClick={() => {
+          {...press("dontSend", () => {
             onAnswer(false);
-          }}
+          })}
         >
           {words.dontSend}
         </Button>

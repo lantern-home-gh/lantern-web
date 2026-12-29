@@ -276,7 +276,7 @@ function EditorPage({
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={pending || offline}>
+          <Button type="submit" pending={pending} disabled={offline}>
             {pending ? t("saving") : t("save")}
           </Button>
           <Button

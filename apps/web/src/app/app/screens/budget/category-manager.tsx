@@ -30,6 +30,9 @@ export function CategoryManager() {
   const onError = () => {
     setFailed(true);
   };
+  // The category being moved, and where to: its arrow spins until the list shows it there.
+  const moving = writes.update.isPending ? writes.update.variables : null;
+  const movingTo = (id: string) => (moving?.id === id ? moving.patch.sortOrder : undefined);
   const live = categories.filter((category) => !category.archived);
   const archived = categories.filter((category) => category.archived);
 
@@ -73,6 +76,7 @@ export function CategoryManager() {
                   size="sm"
                   focusableWhenDisabled
                   disabled={index === 0}
+                  pending={movingTo(category.id) === index - 1}
                   onClick={() => {
                     writes.update.mutate(
                       { id: category.id, patch: { sortOrder: index - 1 } },
@@ -88,6 +92,7 @@ export function CategoryManager() {
                   size="sm"
                   focusableWhenDisabled
                   disabled={index === ofKind.length - 1}
+                  pending={movingTo(category.id) === index + 1}
                   onClick={() => {
                     writes.update.mutate(
                       { id: category.id, patch: { sortOrder: index + 1 } },
@@ -118,6 +123,7 @@ export function CategoryManager() {
                   type="button"
                   variant="ghost"
                   size="sm"
+                  pending={writes.remove.isPending && writes.remove.variables.id === category.id}
                   onClick={() => {
                     writes.remove.mutate({ id: category.id }, { onError });
                   }}
@@ -130,6 +136,7 @@ export function CategoryManager() {
         );
       })}
       <AddCategory
+        pending={writes.create.isPending}
         onAdd={(kind, name, icon) => {
           writes.create.mutate({ kind, name, icon }, { onError });
         }}
@@ -144,6 +151,7 @@ export function CategoryManager() {
               <ArchivedRow
                 key={category.id}
                 category={category}
+                pending={writes.update.isPending && writes.update.variables.id === category.id}
                 onRestore={() => {
                   writes.update.mutate(
                     { id: category.id, patch: { archived: false } },
@@ -168,11 +176,14 @@ export function CategoryManager() {
  * The row that adds a category: its kind, icon, and name.
  *
  * @param props - The row.
+ * @param props.pending - The last one added is on its way.
  * @param props.onAdd - Adds it, last of its kind.
  */
 function AddCategory({
+  pending,
   onAdd,
 }: {
+  readonly pending: boolean;
   readonly onAdd: (kind: BudgetCategoryKind, name: string, icon: BudgetIcon | null) => void;
 }) {
   const t = useTranslations("app.budget.categories");
@@ -209,7 +220,7 @@ function AddCategory({
           setName(event.target.value);
         }}
       />
-      <Button type="submit" variant="outline">
+      <Button type="submit" variant="outline" pending={pending}>
         {t("add")}
       </Button>
     </form>
@@ -221,13 +232,16 @@ function AddCategory({
  *
  * @param props - The row.
  * @param props.category - The category.
+ * @param props.pending - It's being brought back.
  * @param props.onRestore - Brings it back.
  */
 function ArchivedRow({
   category,
+  pending,
   onRestore,
 }: {
   readonly category: BudgetCategory;
+  readonly pending: boolean;
   readonly onRestore: () => void;
 }) {
   const t = useTranslations("app.budget.categories");
@@ -237,7 +251,7 @@ function ArchivedRow({
         <CategoryIcon icon={category.icon} />
         {category.name}
       </span>
-      <Button type="button" variant="ghost" size="sm" onClick={onRestore}>
+      <Button type="button" variant="ghost" size="sm" pending={pending} onClick={onRestore}>
         {t("restore")}
       </Button>
     </li>

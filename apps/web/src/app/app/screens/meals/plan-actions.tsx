@@ -36,19 +36,21 @@ export interface PlanMenuProps {
   readonly templates: readonly { readonly id: string; readonly name: string }[] | undefined;
   /** Runs an item; Apply a template names the template chosen. */
   readonly onSelect: (entry: PlanMenuEntry, templateId?: string) => void;
+  /** Meals an item adds are on their way: the button spins, since the menu has closed by then. */
+  readonly pending?: boolean;
 }
 
 /**
  * The menu: a Plan button opening the items, Apply a template opening its own list. Items that ask for a PIN first
  * (on a display) end with a lock, and unavailable ones (Save week as template on an empty week) show disabled.
  */
-export function PlanMenu({ entries, templates, onSelect }: PlanMenuProps) {
+export function PlanMenu({ entries, templates, onSelect, pending = false }: PlanMenuProps) {
   const t = useTranslations("app.meals.plan");
   if (entries.length === 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="outline" className="bg-surface font-semibold" />}
+        render={<Button variant="outline" className="bg-surface font-semibold" pending={pending} />}
       >
         {t("menu")}
         <ChevronDownIcon data-icon="inline-end" />

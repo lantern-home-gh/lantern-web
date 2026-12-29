@@ -6,6 +6,7 @@ import { joinParts, type Aisle, type ProductSplit } from "@app/shared";
 import { useLocale, useTranslations } from "next-intl";
 import { LIST_CARD } from "@/components/settings-section";
 import { Button } from "@/components/ui/button";
+import { usePressed } from "@/lib/use-pressed";
 
 export interface SplitNamesProps {
   readonly splits: readonly ProductSplit[];
@@ -30,6 +31,7 @@ export interface SplitNamesProps {
 export function SplitNames(props: SplitNamesProps) {
   const { splits, categoryName, onSplit, onKeep, busy = false } = props;
   const t = useTranslations("app.lists.products.splits");
+  const press = usePressed(busy);
   const locale = useLocale();
   if (splits.length === 0) return null;
   return (
@@ -60,22 +62,20 @@ export function SplitNames(props: SplitNamesProps) {
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  disabled={busy}
                   aria-label={t("splitFor", { name: split.name })}
-                  onClick={() => {
+                  {...press(`split/${split.id}`, () => {
                     onSplit(split);
-                  }}
+                  })}
                 >
                   {t("split")}
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={busy}
                   aria-label={t("keepFor", { name: split.name })}
-                  onClick={() => {
+                  {...press(`keep/${split.id}`, () => {
                     onKeep(split);
-                  }}
+                  })}
                 >
                   {t("keep")}
                 </Button>

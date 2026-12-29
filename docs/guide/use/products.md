@@ -84,7 +84,7 @@ To rename or delete a store, open its menu, the button beside its name. Deleting
 
    The list shows only what you can get there, and what you can get anywhere, in that shop's order, with its aisle numbers.
 
-To see everything again, choose **All stores**. Each phone or computer remembers its own choice.
+To see everything again, choose **All stores**. Each device remembers its own choice.
 
 ## Buy something at one store
 

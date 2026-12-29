@@ -575,6 +575,14 @@ function Sections() {
         <Button variant="link">Link</Button>
         <Button disabled>Disabled</Button>
         <FocusableButton disabled>Unavailable, still focusable</FocusableButton>
+        <Button pending>Saving…</Button>
+        <Button pending variant="outline" size="sm">
+          <PlusIcon data-icon="inline-start" />
+          Adding…
+        </Button>
+        <IconButton label="Adding" variant="outline" pending>
+          <PlusIcon />
+        </IconButton>
         <Button size="sm">Small, phones only</Button>
         <Button size="lg">Large</Button>
         <IconButton label="Add">

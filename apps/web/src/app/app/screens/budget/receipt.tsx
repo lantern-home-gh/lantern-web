@@ -82,17 +82,17 @@ export function ReceiptButton() {
           if (file !== undefined) send(file);
         }}
       />
-      <FocusableButton
+      <Button
         type="button"
         variant="outline"
-        disabled={start.isPending}
+        pending={start.isPending}
         onClick={() => {
           inputRef.current?.click();
         }}
       >
         <ReceiptIcon />
         {start.isPending ? imports("uploading") : t("receipt")}
-      </FocusableButton>
+      </Button>
       {failure !== null && (
         <p role="alert" className="basis-full text-caption text-member-coral-ink">
           {failure === "startFailed" ? imports("startFailed") : imports(`fileFailed.${failure}`)}

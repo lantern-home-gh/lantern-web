@@ -84,7 +84,8 @@ export function CaptionReading({
       <Button
         variant="outline"
         className="self-start"
-        disabled={read.isPending || offline}
+        pending={read.isPending}
+        disabled={offline}
         onClick={() => {
           if (typed) setConfirming(true);
           else void run();

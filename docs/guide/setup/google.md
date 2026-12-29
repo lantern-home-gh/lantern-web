@@ -8,7 +8,7 @@ sidebar:
 This page puts a Google calendar on Lantern, such as a work calendar or a shared family calendar you already keep in Google. Its events show on Lantern's calendar, on Home, and on the wall display, in the colours of the people you choose. You keep adding and changing them in Google Calendar, and Lantern follows.
 
 **What you need first:**
-- a computer with a web browser, since the Google Calendar phone apps don't have the setting you need;
+- a computer with a web browser, since the Google Calendar mobile apps don't have the setting you need;
 - the Google account that owns the calendar;
 - you signed in to Lantern as an admin.
 

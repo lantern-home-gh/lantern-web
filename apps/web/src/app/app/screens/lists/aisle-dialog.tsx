@@ -67,6 +67,7 @@ export function AisleDialog({
               key={aisle}
               variant={aisle === current ? "default" : "outline"}
               aria-pressed={aisle === current}
+              pending={setAisle.isPending && setAisle.variables.category === aisle}
               disabled={setAisle.isPending}
               className="justify-start"
               onClick={() => {

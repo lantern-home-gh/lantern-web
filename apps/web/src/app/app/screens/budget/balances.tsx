@@ -102,7 +102,6 @@ function BalanceCard({
   const t = useTranslations("app.budget.balances");
   const locale = useLocale();
   const money = useBudgetMoney();
-  const writes = useBudgetWrites();
   const name = useMembers("all").data?.find((member) => member.id === balance.memberId)?.name ?? "";
   const amount = formatMoney(BigInt(Math.abs(balance.amount)), money);
   return (
@@ -132,23 +131,36 @@ function BalanceCard({
               <span className={cn("tabular-nums", item.amount < 0 && "text-member-coral-ink")}>
                 {formatMoney(BigInt(item.amount), money, { signDisplay: "exceptZero" })}
               </span>
-              {item.kind === "settlement" && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    void writes.unsettle(item.id);
-                  }}
-                >
-                  {t("takeBack")}
-                </Button>
-              )}
+              {item.kind === "settlement" && <TakeBack id={item.id} />}
             </li>
           ))}
         </ul>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * A repayment's Take back, which spins until the server has taken it back or it's queued offline.
+ *
+ * @param props - The button.
+ * @param props.id - The repayment.
+ */
+function TakeBack({ id }: { readonly id: string }) {
+  const t = useTranslations("app.budget.balances");
+  const writes = useBudgetWrites();
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      pending={writes.pending}
+      onClick={() => {
+        void writes.unsettle(id);
+      }}
+    >
+      {t("takeBack")}
+    </Button>
   );
 }
 
@@ -273,7 +285,7 @@ function SettleForm({
         <Button type="button" variant="ghost" onClick={onDone}>
           {t("cancel")}
         </Button>
-        <Button type="submit" disabled={writes.pending}>
+        <Button type="submit" pending={writes.pending}>
           {t("record")}
         </Button>
       </ResponsiveDialogFooter>

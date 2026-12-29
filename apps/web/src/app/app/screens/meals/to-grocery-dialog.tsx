@@ -327,7 +327,8 @@ export function ToGroceryDialog({
         </Button>
         <Button
           className="flex-1 sm:flex-none"
-          disabled={add.isPending || ticked.size === 0 || list === undefined}
+          pending={add.isPending}
+          disabled={ticked.size === 0 || list === undefined}
           onClick={() => {
             void submit();
           }}

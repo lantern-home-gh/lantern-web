@@ -142,7 +142,7 @@ export function PasswordScreen({ required = false }: { readonly required?: boole
             {failure}
           </p>
         )}
-        <Button type="submit" className="self-start" disabled={change.isPending}>
+        <Button type="submit" className="self-start" pending={change.isPending}>
           {change.isPending ? t("changing") : t("submit")}
         </Button>
       </form>

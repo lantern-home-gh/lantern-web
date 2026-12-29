@@ -1,6 +1,6 @@
 ---
 title: "Seeing Lantern's calendar in another calendar app"
-description: "Show the family's Lantern events in the calendar app on your phone or computer: Apple Calendar, Google Calendar, Proton, or Outlook."
+description: "Show the family's Lantern events in the calendar app you already use: Apple Calendar, Google Calendar, Proton, or Outlook."
 sidebar:
   order: 14
 ---
@@ -11,7 +11,7 @@ This page puts Lantern's events into the calendar app you already use, such as t
 - you signed in to Lantern as an adult or admin;
 - a calendar app that can subscribe to a calendar by its link: Apple Calendar, Google Calendar, Proton Calendar, Outlook, Thunderbird, and most others can.
 
-**Where the calendar app can reach Lantern matters.** Apple's apps check the feed from your own phone or computer, so that device needs to reach Lantern. With the Tailscale setup in [Reach Lantern from every phone](../start/https.md), it needs Tailscale on. Google and Proton check the feed from their own servers on the internet, which can't reach Lantern behind Tailscale. For them, Lantern needs an address on the internet. See [Reverse proxy and HTTPS](../reverse-proxy.md).
+**Where the calendar app can reach Lantern matters.** Apple's apps check the feed from the device they're on, so that device needs to reach Lantern. With the Tailscale setup in [Set up a secure address](../start/https.md), it needs Tailscale on. Google and Proton check the feed from their own servers on the internet, which can't reach Lantern behind Tailscale. For them, Lantern needs an address on the internet. See [Reverse proxy and HTTPS](../reverse-proxy.md).
 
 ## Make a feed
 
@@ -29,7 +29,7 @@ This page puts Lantern's events into the calendar app you already use, such as t
 6. Leave **Include notes** off, unless the people with the link should read events' notes.
 7. Choose **Make the feed**.
 
-   You see **Your feed's link**, with **Copy**, **Open in calendar app**, and a code to scan with a phone. Lantern shows the link only now.
+   You see **Your feed's link**, with **Copy**, **Open in calendar app**, and a code to scan with a phone or tablet. Lantern shows the link only now.
 
 8. Copy the link, or keep this open while you add it to your calendar app (below). Then choose **Done**.
 
@@ -50,7 +50,7 @@ Anyone with the link can see the feed's events, so keep it like a password.
 1. Beside **Other calendars**, choose **+**, then **From URL**.
 2. Paste the link, and choose **Add calendar**.
 
-   The calendar shows under **Other calendars**, and on Google's phone apps too. Google checks it on its own schedule, which can take several hours.
+   The calendar shows under **Other calendars**, and in Google's mobile apps too. Google checks it on its own schedule, which can take several hours.
 
 **In Proton Calendar,** on the web:
 
@@ -74,7 +74,7 @@ In **Calendar feeds**, choose the feed. You see when a calendar app last fetched
 
 ## Common problems
 
-- **The calendar app says it can't reach the link.** Lantern isn't reachable from where that app checks. On a phone, turn Tailscale on. For Google and Proton, Lantern needs an address on the internet ([Reverse proxy and HTTPS](../reverse-proxy.md)).
+- **The calendar app says it can't reach the link.** Lantern isn't reachable from where that app checks. If it checks from your own device, turn Tailscale on there. For Google and Proton, Lantern needs an address on the internet ([Reverse proxy and HTTPS](../reverse-proxy.md)).
 - **An event I added in Lantern isn't in my calendar app yet.** The app hasn't checked again. Apple's apps follow their **Auto-refresh**. Google and Proton can take hours.
 - **Every event shows twice.** The feed includes a calendar that already comes from that app. Turn off **Include subscribed calendars** in the feed.
 - **I lost the link.** Choose the feed, then **Get a new link**, and add the new one to your apps.

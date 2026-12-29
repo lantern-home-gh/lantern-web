@@ -117,7 +117,8 @@ function PasteForm() {
         <Button
           type="submit"
           className="self-start"
-          disabled={start.isPending || text.trim() === ""}
+          pending={start.isPending}
+          disabled={text.trim() === ""}
         >
           <SparklesIcon />
           {start.isPending ? t("starting") : t("start")}
@@ -193,7 +194,12 @@ function FileForm({ vision }: { readonly vision: boolean }) {
             {failure === "startFailed" ? t("startFailed") : t(`fileFailed.${failure}`)}
           </p>
         )}
-        <Button type="submit" className="self-start" disabled={start.isPending || file === null}>
+        <Button
+          type="submit"
+          className="self-start"
+          pending={start.isPending}
+          disabled={file === null}
+        >
           <FileUpIcon />
           {start.isPending ? t("uploading") : t("startFile")}
         </Button>

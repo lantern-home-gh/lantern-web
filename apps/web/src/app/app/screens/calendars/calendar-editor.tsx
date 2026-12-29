@@ -18,6 +18,7 @@ import { TextField } from "@/components/text-field";
 import { SettingsSection } from "@/components/settings-section";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { usePressed } from "@/lib/use-pressed";
 import { appPath, navigate } from "../../router";
 import { ConfirmDialog, failureOf } from "../family/dialogs";
 import { nextColor } from "../family/form";
@@ -57,7 +58,8 @@ export function CalendarEditor({ calendar, calendars, members }: CalendarEditorP
   const create = useCreateCalendar();
   const update = useUpdateCalendar();
   const remove = useDeleteCalendar();
-  const pending = create.isPending || update.isPending;
+  const press = usePressed(create.isPending || update.isPending);
+  const saving = press("save");
   const visibleId = useId();
   // A calendar moves among its own kind: local calendars, or subscribed ones.
   const kind = calendar?.kind ?? "local";
@@ -164,8 +166,8 @@ export function CalendarEditor({ calendar, calendars, members }: CalendarEditorP
             {t(`failures.${failure}`)}
           </p>
         )}
-        <Button type="submit" disabled={pending} className="self-start">
-          {pending
+        <Button type="submit" className="self-start" {...saving}>
+          {saving.pending
             ? t("editor.saving")
             : calendar === undefined
               ? t("editor.create")
@@ -217,7 +219,7 @@ export function CalendarEditor({ calendar, calendars, members }: CalendarEditorP
             type="button"
             variant="secondary"
             className="self-start"
-            disabled={sync.isPending}
+            pending={sync.isPending}
             onClick={() => {
               setFailure(null);
               sync.mutate(
@@ -249,20 +251,20 @@ export function CalendarEditor({ calendar, calendars, members }: CalendarEditorP
               <IconButton
                 label={t("editor.moveUp")}
                 variant="secondary"
-                disabled={position <= 0 || update.isPending}
-                onClick={() => {
+                {...press("up", () => {
                   void move(-1);
-                }}
+                })}
+                disabled={position <= 0 || update.isPending}
               >
                 <ArrowUpIcon />
               </IconButton>
               <IconButton
                 label={t("editor.moveDown")}
                 variant="secondary"
-                disabled={position >= locals.length - 1 || update.isPending}
-                onClick={() => {
+                {...press("down", () => {
                   void move(1);
-                }}
+                })}
+                disabled={position >= locals.length - 1 || update.isPending}
               >
                 <ArrowDownIcon />
               </IconButton>

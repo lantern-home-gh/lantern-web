@@ -9,7 +9,7 @@ Two households that each run Lantern can link, and then share chosen calendars a
 
 **What you need first:**
 - an admin in each household, signed in;
-- each Lantern reachable from the other at its own address: both on the internet ([Reverse proxy and HTTPS](../reverse-proxy.md)), both in the same Tailscale network ([Reach Lantern from every phone](../start/https.md)), or both on one home network.
+- each Lantern reachable from the other at its own address: both on the internet ([Reverse proxy and HTTPS](../reverse-proxy.md)), both in the same Tailscale network ([Set up a secure address](../start/https.md)), or both on one home network.
 
 ## Let the two reach each other
 

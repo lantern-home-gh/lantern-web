@@ -7,7 +7,7 @@ sidebar:
 
 This page brings the rest of the family in: everyone gets a colour and a column, the other adults get their own logins, and each adult gets a PIN for the wall display.
 
-**What you need first:** Lantern set up, and you signed in as its admin ([Set up your household](set-up.md)). For each adult who'll use Lantern on their own phone or computer, their email address.
+**What you need first:** Lantern set up, and you signed in as its admin ([Set up your household](set-up.md)). For each adult who'll use Lantern on a device of their own, their email address.
 
 ## Who can do what
 
@@ -20,7 +20,7 @@ Each member has a role. Choose the one that fits:
 |**Child**|Check off their own chores and to-dos, log habits, and ask for rewards.|
 |**Contributor**|See the family's photos, and nothing else. For a grandparent who'd like the pictures.|
 
-A member needs a login only to use Lantern on their own phone or computer. Children often do without one, and use the wall display instead.
+A member needs a login only to use Lantern on a device of their own. Children often do without one, and use the wall display instead.
 
 ## Add someone
 
@@ -93,4 +93,4 @@ Adults and admins type their PIN on the wall display to do grown-up things there
 - **Someone forgot their password.** On their page, choose **Reset login** and give them a new password. It signs them out everywhere.
 - **Someone has left the household.** On their page, under **Membership**, choose **Deactivate**. They disappear from the screens, and their history stays. You can bring them back the same way.
 
-**Next:** [Reach Lantern from every phone](https.md).
+**Next:** [Set up a secure address](https.md).

@@ -217,7 +217,7 @@ export function UploadForm({ token }: { readonly token: string }) {
           }}
         />
       </div>
-      <Button type="submit" className="self-start" disabled={files.length === 0 || sending}>
+      <Button type="submit" className="self-start" pending={sending} disabled={files.length === 0}>
         {sending ? t("sending", { at: stage.at, of: stage.of }) : t("send")}
       </Button>
       {sending && (

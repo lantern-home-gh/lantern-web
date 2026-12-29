@@ -205,7 +205,7 @@ function MoreRoot({ me }: { readonly me: MeResponse }) {
           <ReportBugRow />
         </NavList>
       )}
-      <Button variant="outline" disabled={signingOut} onClick={signOut}>
+      <Button variant="outline" pending={signingOut} onClick={signOut}>
         {signingOut ? t("signingOut") : t("signOut")}
       </Button>
       {dialog}

@@ -101,6 +101,12 @@ export function ApprovalQueue({
               <Button
                 size="sm"
                 aria-label={t("approvals.approveLabel", { item })}
+                pending={
+                  approve.isPending &&
+                  approve.variables.choreId === approval.choreId &&
+                  approve.variables.key === approval.key &&
+                  approve.variables.memberId === approval.memberId
+                }
                 disabled={approve.isPending}
                 onClick={() => {
                   decide(() => {

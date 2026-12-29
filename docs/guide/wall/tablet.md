@@ -8,7 +8,7 @@ sidebar:
 A tablet is the quickest wall display. It has a touch screen, and you may already have one. This page locks it to Lantern, so it shows nothing else and stays awake.
 
 **What you need first:**
-- the tablet, connected to Tailscale like your phones ([Reach Lantern from every phone](../start/https.md));
+- the tablet, connected to Tailscale like your other devices ([Set up a secure address](../start/https.md));
 - the tablet paired with Lantern ([Put Lantern on the wall](../start/wall.md)), or ready to pair;
 - a stand or wall mount, and its charger within reach.
 

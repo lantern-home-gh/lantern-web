@@ -76,6 +76,7 @@ export function RedemptionQueue({
                 <Button
                   variant="outline"
                   size="sm"
+                  pending={deny.isPending && deny.variables.id === redemption.id}
                   disabled={busy}
                   aria-label={t("denyLabel", { item: item(redemption) })}
                   onClick={() => {
@@ -88,6 +89,7 @@ export function RedemptionQueue({
                 </Button>
                 <Button
                   size="sm"
+                  pending={approve.isPending && approve.variables.id === redemption.id}
                   disabled={busy}
                   aria-label={t("approveLabel", { item: item(redemption) })}
                   onClick={() => {
@@ -131,6 +133,7 @@ export function RedemptionQueue({
                 <Button
                   variant="outline"
                   size="sm"
+                  pending={fulfil.isPending && fulfil.variables.id === redemption.id}
                   disabled={busy}
                   aria-label={t("givenLabel", { item: item(redemption) })}
                   onClick={() => {

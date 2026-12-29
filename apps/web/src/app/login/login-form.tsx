@@ -93,7 +93,7 @@ export function LoginForm() {
           {t(`errors.${failure}`)}
         </p>
       )}
-      <Button type="submit" size="lg" disabled={pending}>
+      <Button type="submit" size="lg" pending={pending}>
         {pending ? t("submitting") : t("submit")}
       </Button>
     </form>

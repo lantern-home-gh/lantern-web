@@ -15,7 +15,8 @@ export type IconButtonProps = Omit<
   readonly size?: "sm" | "default" | "lg";
   /**
    * Keeps it focusable while `disabled`, as a {@link FocusableButton} is: for a button that can turn unavailable while
-   * someone is on it, such as Next at the last photo or − at a stepper's least. Off by default.
+   * someone is on it, such as Next at the last photo or − at a stepper's least. Off by default, but for one that takes
+   * `pending`, whose spinner takes its icon's place.
    */
   readonly focusableWhenDisabled?: boolean;
 };
@@ -30,7 +31,8 @@ export function IconButton({
   label,
   size = "default",
   variant = "ghost",
-  focusableWhenDisabled = false,
+  pending,
+  focusableWhenDisabled = pending !== undefined,
   ...props
 }: IconButtonProps) {
   const iconSize = size === "default" ? "icon" : (`icon-${size}` as const);
@@ -40,6 +42,7 @@ export function IconButton({
       variant={variant}
       aria-label={label}
       title={label}
+      pending={pending}
       {...props}
       focusableWhenDisabled={focusableWhenDisabled}
     />

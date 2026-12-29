@@ -5,12 +5,13 @@
 
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { usePressed } from "@/lib/use-pressed";
 import type { PushDeviceState } from "@/lib/push";
 
 export interface PushDeviceProps {
   /** Where the device stands; null while it's being read. */
   readonly state: PushDeviceState | null;
-  /** An action is under way, so the buttons wait. */
+  /** An action is under way, so the buttons wait and the one pressed spins. */
   readonly busy: boolean;
   readonly onTurnOn: () => void;
   readonly onTurnOff: () => void;
@@ -30,6 +31,7 @@ export interface PushDeviceProps {
  */
 export function PushDevice({ state, busy, onTurnOn, onTurnOff, onTest }: PushDeviceProps) {
   const t = useTranslations("app.notifications");
+  const press = usePressed(busy);
   if (state === null) return <p className="text-sm text-text-muted">{t("reading")}</p>;
   return (
     <div className="flex flex-col gap-3">
@@ -37,16 +39,14 @@ export function PushDevice({ state, busy, onTurnOn, onTurnOff, onTest }: PushDev
         {t(`states.${state}`)}
       </p>
       {state === "off" && (
-        <Button className="self-start" disabled={busy} onClick={onTurnOn}>
+        <Button className="self-start" {...press("on", onTurnOn)}>
           {t("turnOn")}
         </Button>
       )}
       {state === "on" && (
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy} onClick={onTest}>
-            {t("test")}
-          </Button>
-          <Button variant="outline" disabled={busy} onClick={onTurnOff}>
+          <Button {...press("test", onTest)}>{t("test")}</Button>
+          <Button variant="outline" {...press("off", onTurnOff)}>
             {t("turnOff")}
           </Button>
         </div>

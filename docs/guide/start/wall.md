@@ -8,9 +8,9 @@ sidebar:
 This page turns a screen into the family's display: Lantern full screen, showing today, the week, chores, meals, and lists, where everyone can see it. It works with a tablet, or any screen with a web browser.
 
 **What you need first:**
-- Lantern's secure address ([Reach Lantern from every phone](https.md)). Over a plain address, the screen can't stay awake;
-- the screen: a tablet, or a computer or TV with a web browser, connected to Tailscale like your phones;
-- your phone or computer, signed in to Lantern as an admin.
+- Lantern's secure address ([Set up a secure address](https.md)). Over a plain address, the screen can't stay awake;
+- the screen: a tablet, or a computer or TV with a web browser, connected to Tailscale like your other devices;
+- another device, such as your phone or computer, signed in to Lantern as an admin.
 
 For a screen that's only ever a display, such as a mini PC or a Raspberry Pi behind a monitor, see [Choosing a wall screen](../displays.md). Those can start Lantern by themselves.
 
@@ -24,7 +24,7 @@ For a screen that's only ever a display, such as a mini PC or a Raspberry Pi beh
 
 ## Pair it
 
-2. On your phone or computer, in Lantern's sidebar, choose **Displays**.
+2. On your other device, in Lantern's sidebar, choose **Displays**.
 
    You see **Add a display or kiosk**, or the displays you've paired before.
 
@@ -62,9 +62,9 @@ Anyone can check off chores on the display. For things like planning a meal, the
 ## Common problems
 
 - **"That code isn't valid any more. Ask the display for a new one."** The code expired, or was typed wrong. Type the code the screen shows now.
-- **The screen shows "Lantern needs HTTPS".** It was opened at the plain `http://` address. Open the secure address from [Reach Lantern from every phone](https.md) instead.
+- **The screen shows "Lantern needs HTTPS".** It was opened at the plain `http://` address. Open its secure address instead ([Set up a secure address](https.md)).
 - **The screen goes dark after a while.** The device's own sleep setting is shorter than Lantern's. Set it to its longest, or to never, in the device's settings.
 - **"No adult or admin has a PIN yet."** Nobody has a PIN to unlock the display with. Set one in **Settings → Family** ([Add your family](family.md)).
 - **The display stopped showing Lantern, back at "Pair this display".** It was revoked in **Displays**. Pair it again with the new code.
 
-**Next:** [Use Lantern on your phone](phone.md).
+**Next:** [Use Lantern on your phone or tablet](phone.md).

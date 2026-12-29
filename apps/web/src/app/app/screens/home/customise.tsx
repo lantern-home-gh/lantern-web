@@ -226,6 +226,7 @@ export function CustomiseHome({
             <Button
               variant="ghost"
               className="sm:mr-auto"
+              pending={reset.isPending}
               disabled={busy}
               onClick={() => {
                 reset.mutate({}, { onSuccess: close });
@@ -238,6 +239,7 @@ export function CustomiseHome({
             {t("cancel")}
           </Button>
           <Button
+            pending={save.isPending}
             disabled={busy || sameArrangement(list, startLists[scope])}
             onClick={() => {
               // The wide layout's places stay for every card the list didn't move or show; the scale stays as kept.
@@ -358,6 +360,7 @@ export function HomeLayoutEditor({
           {scope === "everywhere" && dashboard.source === "member" && (
             <Button
               variant="ghost"
+              pending={reset.isPending}
               disabled={busy}
               onClick={() => {
                 reset.mutate({}, { onSuccess: onDone });
@@ -371,6 +374,7 @@ export function HomeLayoutEditor({
             {t("cancel")}
           </Button>
           <Button
+            pending={save.isPending}
             disabled={busy || unchanged}
             onClick={() => {
               reportEvent(homeEvent(scope === "device" ? "this-device" : "all", draft.layout));

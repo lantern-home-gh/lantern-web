@@ -276,7 +276,7 @@ function AdjustDialog({
           {t("cancel")}
         </Button>
         <Button
-          disabled={adjust.isPending}
+          pending={adjust.isPending}
           onClick={() => {
             // Its failures are shown in the dialog.
             give().catch(() => undefined);

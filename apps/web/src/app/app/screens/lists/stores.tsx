@@ -192,7 +192,7 @@ function StoreCard({ store, onRename, onDelete }: StoreCardProps) {
         >
           {t("reset")}
         </FocusableButton>
-        <FocusableButton disabled={!changed || update.isPending} onClick={save}>
+        <FocusableButton pending={update.isPending} disabled={!changed} onClick={save}>
           {t("save")}
         </FocusableButton>
       </div>
@@ -272,7 +272,7 @@ export function StoresScreen({ backTo }: { readonly backTo: string }) {
           }}
           error={nameWords(nameProblem, name)}
         />
-        <Button type="submit" disabled={create.isPending}>
+        <Button type="submit" pending={create.isPending}>
           {t("add")}
         </Button>
       </form>
