@@ -13,7 +13,8 @@ export interface PinPadProps {
   readonly onSubmit: () => void;
   /** Counts up on every wrong PIN; each change shakes the dots. */
   readonly errorCount?: number;
-  readonly disabled?: boolean;
+  /** The PIN is being checked: the keys wait, and the one that submits spins. */
+  readonly pending?: boolean;
   /** The most digits a PIN has (and dots shown). */
   readonly maxLength?: number;
   /** The fewest digits that can be submitted. */
@@ -36,7 +37,7 @@ export function PinPad({
   onChange,
   onSubmit,
   errorCount = 0,
-  disabled = false,
+  pending = false,
   maxLength = 6,
   minLength = 4,
   labels,
@@ -70,7 +71,7 @@ export function PinPad({
           <Key
             key={key}
             label={key}
-            disabled={disabled || value.length >= maxLength}
+            disabled={pending || value.length >= maxLength}
             onPress={() => {
               onChange(value + key);
             }}
@@ -82,7 +83,7 @@ export function PinPad({
           size="icon-lg"
           className="size-14 rounded-full [&_svg:not([class*='size-'])]:size-5"
           aria-label={labels.backspace}
-          disabled={disabled || value.length === 0}
+          disabled={pending || value.length === 0}
           onClick={() => {
             onChange(value.slice(0, -1));
           }}
@@ -91,7 +92,7 @@ export function PinPad({
         </Button>
         <Key
           label="0"
-          disabled={disabled || value.length >= maxLength}
+          disabled={pending || value.length >= maxLength}
           onPress={() => {
             onChange(`${value}0`);
           }}
@@ -101,7 +102,8 @@ export function PinPad({
           size="icon-lg"
           className="size-14 rounded-full [&_svg:not([class*='size-'])]:size-5"
           aria-label={labels.submit}
-          disabled={disabled || value.length < minLength}
+          pending={pending}
+          disabled={value.length < minLength}
           onClick={onSubmit}
         >
           <CheckIcon />

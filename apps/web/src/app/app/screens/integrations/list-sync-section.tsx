@@ -225,12 +225,17 @@ export function ListSyncSection({ ago }: { readonly ago: (instant: Temporal.Inst
           {remoteLists === null ? (
             <Button
               type="submit"
-              disabled={test.isPending || connection.address === "" || connection.token === ""}
+              pending={test.isPending}
+              disabled={connection.address === "" || connection.token === ""}
             >
               {test.isPending ? t("testing") : t("test")}
             </Button>
           ) : (
-            <Button type="submit" disabled={add.isPending || remoteListId === "" || listId === ""}>
+            <Button
+              type="submit"
+              pending={add.isPending}
+              disabled={remoteListId === "" || listId === ""}
+            >
               {add.isPending ? t("adding") : t("add")}
             </Button>
           )}

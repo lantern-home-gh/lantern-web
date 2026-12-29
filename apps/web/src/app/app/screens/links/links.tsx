@@ -141,7 +141,7 @@ export function LinksScreen({ me }: { readonly me: MeResponse }) {
         <div>
           <Button
             type="button"
-            disabled={invite.isPending}
+            pending={invite.isPending}
             onClick={() => {
               void makeInvitation();
             }}
@@ -184,7 +184,7 @@ export function LinksScreen({ me }: { readonly me: MeResponse }) {
             </p>
           )}
           <div>
-            <Button type="submit" disabled={preview === null || accept.isPending}>
+            <Button type="submit" pending={accept.isPending} disabled={preview === null}>
               {accept.isPending
                 ? t("accept.linking")
                 : t("accept.link", { name: preview?.n ?? t("accept.unnamed") })}

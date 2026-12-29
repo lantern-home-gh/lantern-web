@@ -152,7 +152,7 @@ export function ChoreEditor({ chore, members, canDelete, onClose }: ChoreEditorP
             {t("cancel")}
           </Button>
           <Button
-            disabled={busy}
+            pending={busy}
             onClick={() => {
               // Its failures are caught and shown in the editor.
               save().catch(() => undefined);

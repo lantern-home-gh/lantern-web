@@ -484,7 +484,12 @@ function MealWeek({
             openOnIt={openOnPlan}
             onOpenOnItChange={setOpenOnPlan}
           />
-          <PlanMenu entries={plan} templates={templates.data} onSelect={selectPlan} />
+          <PlanMenu
+            entries={plan}
+            templates={templates.data}
+            onSelect={selectPlan}
+            pending={repeat.isPending || applyTemplate.isPending}
+          />
           {canGrocery && (
             <Button
               variant="outline"

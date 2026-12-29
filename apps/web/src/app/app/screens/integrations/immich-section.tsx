@@ -80,6 +80,8 @@ export function ImmichSection({
   const [failure, setFailure] = useState<Failure | null>(null);
   const [confirming, setConfirming] = useState(false);
   const shownAddress = address ?? current?.address ?? "";
+  // Asked for here, or due or under way on the server.
+  const syncing = syncNow.isPending || current?.syncing === true;
 
   async function save() {
     setFailure(null);
@@ -132,7 +134,7 @@ export function ImmichSection({
             variant="outline"
             size="sm"
             className="self-start"
-            disabled={current.syncing || syncNow.isPending}
+            disabled={syncing}
             onClick={() => {
               setFailure(null);
               syncNow.mutateAsync({}).catch((error: unknown) => {
@@ -141,9 +143,9 @@ export function ImmichSection({
             }}
           >
             <RefreshCwIcon
-              className={current.syncing ? "animate-spin motion-reduce:animate-none" : undefined}
+              className={syncing ? "animate-spin motion-reduce:animate-none" : undefined}
             />
-            {current.syncing ? t("syncing") : t("syncNow")}
+            {syncing ? t("syncing") : t("syncNow")}
           </Button>
           {/* Short videos (PHO-7): off by default, since clips take far more disk than photos. */}
           <div className="mt-2 flex items-center justify-between gap-4">
@@ -229,7 +231,7 @@ export function ImmichSection({
           </p>
         )}
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" disabled={connect.isPending || shownAddress.trim() === ""}>
+          <Button type="submit" pending={connect.isPending} disabled={shownAddress.trim() === ""}>
             {connect.isPending ? t("saving") : t("save")}
           </Button>
           {connected && (

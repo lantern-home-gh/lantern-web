@@ -105,6 +105,7 @@ export function RecipePhotoField({ photo, onChange, disabled = false }: RecipePh
             ref={uploadRef}
             type="button"
             variant="outline"
+            pending={send.isPending}
             disabled={busy}
             onClick={() => {
               inputRef.current?.click();

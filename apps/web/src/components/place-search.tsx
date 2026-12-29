@@ -75,7 +75,8 @@ export function PlaceSearch({ search, onPick, labels }: PlaceSearchProps) {
         <Button
           type="button"
           variant="secondary"
-          disabled={state === "searching" || query.trim().length < 2}
+          pending={state === "searching"}
+          disabled={query.trim().length < 2}
           onClick={() => {
             void run();
           }}

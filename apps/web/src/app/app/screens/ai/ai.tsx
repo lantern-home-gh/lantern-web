@@ -227,8 +227,8 @@ function ProviderSection() {
           <div className="flex flex-wrap gap-3">
             <Button
               type="submit"
+              pending={save.isPending}
               disabled={
-                save.isPending ||
                 shown.model.trim() === "" ||
                 (shown.kind === "openai" && shown.endpoint.trim() === "")
               }

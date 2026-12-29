@@ -67,7 +67,7 @@ export function BackupsScreen({ me }: { readonly me: MeResponse }) {
           <div className="flex flex-col gap-2">
             <Button
               className="self-start"
-              disabled={backUp.isPending}
+              pending={backUp.isPending}
               onClick={() => {
                 // Watched from the press, not from the list's last fetch: that could be minutes old, which ended the
                 // watch after one refetch, before the worker had written the dump (#1374).

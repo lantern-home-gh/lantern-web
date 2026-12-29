@@ -4,7 +4,6 @@
 
 import { useTranslations } from "next-intl";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { FocusableButton } from "@/components/focusable-button";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -102,9 +101,9 @@ export function RecipeNotes({ notes, canWrite, guard, onSave }: RecipeNotesProps
         )}
         <div className="flex flex-wrap gap-2">
           {/* Keeps the focus while it saves, so a failed save leaves the person on it. */}
-          <FocusableButton type="submit" disabled={pending}>
+          <Button type="submit" pending={pending}>
             {t("notesEditor.save")}
-          </FocusableButton>
+          </Button>
           <Button
             type="button"
             variant="outline"

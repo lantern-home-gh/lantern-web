@@ -148,7 +148,7 @@ export function RewardEditor({ reward, members, canDelete, onClose }: RewardEdit
             {t("cancel")}
           </Button>
           <Button
-            disabled={busy}
+            pending={busy}
             onClick={() => {
               // Its failures are caught and shown in the editor.
               save().catch(() => undefined);

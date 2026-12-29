@@ -426,7 +426,7 @@ function EditorForm({
         <Button type="button" variant="outline" className="flex-1" onClick={onClose}>
           {t("cancel")}
         </Button>
-        <Button type="submit" className="flex-1" disabled={pending}>
+        <Button type="submit" className="flex-1" pending={pending}>
           {pending ? t("saving") : t("save")}
         </Button>
       </ResponsiveDialogFooter>

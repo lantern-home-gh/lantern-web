@@ -142,7 +142,7 @@ export function PinLockDialog({ open, onOpenChange, members, onElevated }: PinLo
                 void submit();
               }}
               errorCount={errors}
-              disabled={busy}
+              pending={busy}
               labels={{
                 entered: (count, max) => t("entered", { count, max }),
                 submit: t("submit"),

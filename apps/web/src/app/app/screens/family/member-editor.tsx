@@ -171,7 +171,7 @@ export function MemberEditor({ member, members, today }: MemberEditorProps) {
             {t(`failures.${failure}`)}
           </p>
         )}
-        <Button type="submit" disabled={pending} className="self-start">
+        <Button type="submit" pending={pending} className="self-start">
           {pending
             ? t("editor.saving")
             : member === undefined

@@ -155,7 +155,8 @@ export function ImportReview({
       )}
       <Button
         className="self-start"
-        disabled={body === null || count === 0 || apply.isPending}
+        pending={apply.isPending}
+        disabled={body === null || count === 0}
         onClick={() => {
           if (body === null) return;
           apply.mutate(

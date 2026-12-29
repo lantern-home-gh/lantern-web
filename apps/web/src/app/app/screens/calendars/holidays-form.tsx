@@ -152,7 +152,7 @@ export function HolidaysForm({ calendars, members }: HolidaysFormProps) {
           {t(`failures.${failure}`)}
         </p>
       )}
-      <Button type="submit" disabled={create.isPending} className="self-start">
+      <Button type="submit" pending={create.isPending} className="self-start">
         {create.isPending ? t("adding") : t("submit")}
       </Button>
       <p className="text-caption text-text-muted">{t("credit")}</p>

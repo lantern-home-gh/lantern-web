@@ -155,7 +155,7 @@ export function FeedEditor({ feed, members, onLink }: FeedEditorProps) {
             {t(`failures.${failure}`)}
           </p>
         )}
-        <Button type="submit" disabled={pending} className="self-start">
+        <Button type="submit" pending={pending} className="self-start">
           {pending ? t("saving") : feed === undefined ? t("create") : t("save")}
         </Button>
       </form>

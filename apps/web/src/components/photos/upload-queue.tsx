@@ -7,6 +7,7 @@ import { useLocale, useTimeZone, useTranslations } from "next-intl";
 import { LoadingImage } from "@/components/loading-image";
 import { LIST_CARD } from "@/components/settings-section";
 import { Button } from "@/components/ui/button";
+import { usePressed } from "@/lib/use-pressed";
 
 /** The failures the queue words; any other reads as the general one. */
 const KNOWN_ERRORS = new Set([
@@ -62,6 +63,7 @@ function Preview({ src, alt }: { readonly src: string; readonly alt: string }) {
 export function UploadQueue(props: UploadQueueProps) {
   const { uploads, previewUrl, onApprove, onDecline, busy = false } = props;
   const t = useTranslations("app.photos.uploads");
+  const press = usePressed(busy);
   const locale = useLocale();
   const timeZone = useTimeZone() ?? "UTC";
   if (uploads.length === 0) return null;
@@ -105,20 +107,18 @@ export function UploadQueue(props: UploadQueueProps) {
               <div className="flex gap-2">
                 <Button
                   size="sm"
-                  disabled={busy}
-                  onClick={() => {
+                  {...press(`approve/${upload.id}`, () => {
                     onApprove(upload);
-                  }}
+                  })}
                 >
                   {t("approve")}
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={busy}
-                  onClick={() => {
+                  {...press(`decline/${upload.id}`, () => {
                     onDecline(upload);
-                  }}
+                  })}
                 >
                   {t("decline")}
                 </Button>

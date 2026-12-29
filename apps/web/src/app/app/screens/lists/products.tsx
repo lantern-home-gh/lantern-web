@@ -216,7 +216,8 @@ export function ProductsScreen({ backTo }: { readonly backTo: string }) {
         <Button
           variant="outline"
           className="self-start"
-          disabled={find.isPending || looking === "looking"}
+          pending={find.isPending}
+          disabled={looking === "looking"}
           onClick={() => {
             find.mutateAsync({}).then(
               () => {

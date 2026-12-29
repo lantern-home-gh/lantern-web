@@ -116,6 +116,7 @@ export function IntegrationsScreen({ me }: { readonly me: MeResponse }) {
                   type="button"
                   variant="secondary"
                   aria-label={t("calendars.syncLabel", { name: calendar.name })}
+                  pending={sync.isPending && sync.variables.id === calendar.id}
                   disabled={sync.isPending}
                   onClick={() => {
                     sync.mutate({ id: calendar.id });

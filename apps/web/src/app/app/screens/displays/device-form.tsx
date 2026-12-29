@@ -440,7 +440,7 @@ export function DeviceForm({ device, members, onSaved }: DeviceFormProps) {
           {t(`failures.${failure === "unavailable" ? "unavailable" : "invalid"}`)}
         </p>
       )}
-      <Button type="submit" disabled={update.isPending} className="self-start">
+      <Button type="submit" pending={update.isPending} className="self-start">
         {update.isPending ? t("saving") : t("save")}
       </Button>
     </form>

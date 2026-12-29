@@ -439,7 +439,7 @@ function MealIdeas({ onPick }: { readonly onPick: (title: string) => void }) {
         variant="outline"
         size="sm"
         className="self-start"
-        disabled={ask.isPending}
+        pending={ask.isPending}
         onClick={() => {
           ask.mutate({});
         }}

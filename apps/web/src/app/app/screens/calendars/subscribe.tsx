@@ -161,7 +161,7 @@ export function SubscribeForm({ calendars, members }: SubscribeFormProps) {
             : errorText(provider, failure)}
         </p>
       )}
-      <Button type="submit" disabled={subscribe.isPending} className="self-start">
+      <Button type="submit" pending={subscribe.isPending} className="self-start">
         {subscribe.isPending ? t("checking") : t("submit")}
       </Button>
     </form>

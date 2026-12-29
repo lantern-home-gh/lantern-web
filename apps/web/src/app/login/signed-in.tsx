@@ -46,7 +46,7 @@ export function SignedIn({ name }: { readonly name: string }) {
       </Link>
       <Button
         variant="outline"
-        disabled={pending}
+        pending={pending}
         onClick={() => {
           void askFirst();
         }}

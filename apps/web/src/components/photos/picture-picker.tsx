@@ -140,6 +140,7 @@ export function PicturePicker({
             type="button"
             variant="outline"
             size="sm"
+            pending={send.isPending}
             disabled={busy}
             onClick={() => {
               inputRef.current?.click();
@@ -257,7 +258,7 @@ function LibraryDialog({
                 variant="outline"
                 size="sm"
                 className="self-center"
-                disabled={photos.isFetchingNextPage}
+                pending={photos.isFetchingNextPage}
                 onClick={() => {
                   void photos.fetchNextPage();
                 }}

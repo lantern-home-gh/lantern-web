@@ -281,7 +281,8 @@ function MailboxSection() {
         <div className="flex flex-wrap gap-3">
           <Button
             type="submit"
-            disabled={connect.isPending || shown.host.trim() === "" || shown.username.trim() === ""}
+            pending={connect.isPending}
+            disabled={shown.host.trim() === "" || shown.username.trim() === ""}
           >
             {connect.isPending ? t("saving") : t("save")}
           </Button>
@@ -382,7 +383,7 @@ function MessageLog() {
           variant="outline"
           size="sm"
           className="self-start"
-          disabled={messages.isFetchingNextPage}
+          pending={messages.isFetchingNextPage}
           onClick={() => {
             void messages.fetchNextPage();
           }}

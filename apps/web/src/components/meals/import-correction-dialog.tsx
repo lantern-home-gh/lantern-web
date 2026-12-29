@@ -164,7 +164,7 @@ export function ImportCorrectionDialog({
         >
           {t("notNow")}
         </Button>
-        <FocusableButton disabled={sending || offline} onClick={onSend}>
+        <FocusableButton pending={sending} disabled={offline} onClick={onSend}>
           {sending ? t("sending") : t("send")}
         </FocusableButton>
       </ResponsiveDialogFooter>

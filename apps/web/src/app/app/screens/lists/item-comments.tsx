@@ -221,7 +221,7 @@ function TurnPreviewsOn() {
       <Button
         size="sm"
         variant="outline"
-        disabled={update.isPending}
+        pending={update.isPending}
         onClick={() => {
           update.mutate({
             ...household,

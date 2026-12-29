@@ -26,6 +26,7 @@ import { useChoreDayView } from "@/lib/offline-chores";
 import { useHousehold, useMembers, usePointsOn, useRedemptions, useRewards } from "@/lib/queries";
 import { useFocusHandoff } from "@/lib/use-focus-handoff";
 import { useNow } from "@/lib/use-now";
+import { usePressed } from "@/lib/use-pressed";
 import { useDocumentTitle } from "@/lib/document-title";
 import { MEMBERS_PARAM, readVisible } from "../../header";
 import { mayRequest, maySaveFor, rewardsFor, waitingKeys } from "./columns";
@@ -80,6 +81,7 @@ export function RewardsScreen({
   const waiting = waitingKeys(useRedemptions("requested", pointsOn).data ?? []);
   const request = useRequestReward();
   const goals = useGoalWrites();
+  const press = usePressed(goals.pin.isPending || goals.unpin.isPending);
   // The request being sent, by `memberId/rewardId`, so only its button waits.
   const [sending, setSending] = useState<string | null>(null);
   const params = useSearchParams();
@@ -268,10 +270,9 @@ export function RewardsScreen({
                           variant="outline"
                           size="sm"
                           aria-pressed={goal?.rewardId === reward.id}
-                          disabled={goals.pin.isPending || goals.unpin.isPending}
-                          onClick={() => {
+                          {...press(`${memberId}/${reward.id}`, () => {
                             saveFor(memberId, reward.id, goal?.rewardId === reward.id);
-                          }}
+                          })}
                         >
                           {goal?.rewardId === reward.id ? t("savingFor") : t("saveFor")}
                         </FocusableButton>

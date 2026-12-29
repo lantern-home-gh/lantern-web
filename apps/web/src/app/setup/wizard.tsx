@@ -251,7 +251,7 @@ function Wizard({ tokenSource, hosted, accountUrl, reports }: SetupWizardProps) 
             <Button type="button" variant="ghost" onClick={back} disabled={index === 0 || pending}>
               {t("back")}
             </Button>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" pending={pending}>
               {step === "review"
                 ? pending
                   ? t("creating")

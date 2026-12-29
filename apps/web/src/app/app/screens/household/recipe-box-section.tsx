@@ -208,12 +208,13 @@ export function RecipeBoxSection() {
               {recipes === null ? (
                 <Button
                   type="submit"
-                  disabled={list.isPending || connection.address === "" || connection.token === ""}
+                  pending={list.isPending}
+                  disabled={connection.address === "" || connection.token === ""}
                 >
                   {list.isPending ? t("finding") : t("find")}
                 </Button>
               ) : (
-                <Button type="submit" disabled={start.isPending || chosen.size === 0}>
+                <Button type="submit" pending={start.isPending} disabled={chosen.size === 0}>
                   {t("import", { count: chosen.size })}
                 </Button>
               )}

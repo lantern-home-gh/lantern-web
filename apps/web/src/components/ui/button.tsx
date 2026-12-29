@@ -51,10 +51,9 @@ const SPINNER_MS = 500;
 
 /**
  * The look while the spinner shows: at full strength rather than faded, since it's working and not unavailable, and with
- * the button's own icon out of the way, so the spinner takes its place. An icon after the words stays.
+ * the button's own icon out of the way, so the spinner takes its room.
  */
-const PENDING =
-  "data-spinning:opacity-100 data-spinning:[&>svg:not([data-slot=spinner]):not([data-icon=inline-end])]:hidden";
+const PENDING = "data-spinning:opacity-100 data-spinning:[&>svg:not([data-slot=spinner])]:hidden";
 
 type ButtonProps = ButtonPrimitive.Props &
   VariantProps<typeof buttonVariants> & {
