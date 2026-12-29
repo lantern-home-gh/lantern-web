@@ -2531,7 +2531,13 @@
       },
       "budget": {
         "leftToSpend": "Left to spend",
-        "over": "Over budget: {names}",
+        "overBy": "Over by",
+        "spentOf": "{spent} of {planned} spent",
+        "nothingPlanned": "Nothing planned",
+        "earned": "Earned",
+        "earnedOf": "of {planned} planned",
+        "over": "<label>Over budget:</label> {names}",
+        "more": "{count} more",
         "noneOver": "Nothing over budget",
         "loading": "Loading this month…",
         "lastEntry": "Last entry {when}",
@@ -2540,7 +2546,16 @@
         "spent": "Spent",
         "plan": "Plan's pace",
         "paceSummary": "Spent {spent} of {planned} planned, {percent}%, with {gone}% of the month gone.",
-        "paceNoPlan": "Spent {spent} with nothing planned, with {gone}% of the month gone."
+        "paceNoPlan": "Spent {spent} with nothing planned, with {gone}% of the month gone.",
+        "choose": "Choose what this card shows",
+        "show": "Show",
+        "parts": {
+          "earned": "Earned",
+          "over": "Over budget",
+          "balances": "Who owes whom",
+          "lastEntry": "Last entry",
+          "chart": "Spending chart"
+        }
       }
     },
     "onboarding": {

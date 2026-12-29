@@ -245,6 +245,8 @@ Your repeats are listed on the **Setup** page. There you can change a repeat's a
 
 Adults can add a **This month** card to Home. It shows what's left to spend, anything over budget, what's owed between you, and when you last entered something. Made taller, it charts what you've spent so far this month against a straight line to the month's plan, so you can see whether you're ahead of it. Press **Customise** on Home, turn on **Show This month**, and press **Save**. It never appears on a wall display.
 
+To choose what the card shows, press the sliders button at its top right. Turn on **Earned** to see this month's income beside what's left to spend, or turn off anything you don't want to see. What's left to spend always shows. Your choice is kept on that device, so set it on each phone or computer you use.
+
 ## Common problems
 
 - **There's no Budget in the sidebar.** The budget is off, or you're signed in as a child or contributor. Ask an admin to turn it on in **Settings** → **Household**.

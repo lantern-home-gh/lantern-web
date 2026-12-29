@@ -1,5 +1,5 @@
-// budget-card.tsx: Home's This month card, the signed-in adult's own budget at a glance: what's left to spend, the
-// categories over budget, what's owed between adults, when they last entered something, and spending against the pace.
+// budget-card.tsx: Home's This month card, the signed-in adult's own budget at a glance: what's left to spend and,
+// as each adult chooses, what they earned, the categories over budget, what's owed, the last entry, and the pace chart.
 "use client";
 
 import {
@@ -11,12 +11,22 @@ import {
   type BudgetLastEntry,
   type BudgetMonth,
 } from "@app/shared";
+import { SlidersHorizontalIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useLocale, useTimeZone, useTranslations } from "next-intl";
 import { leftOutSentence, withLeftOut } from "@/components/budget/chart-left-out";
 import { DashboardCard } from "@/components/dashboard";
+import { IconButton } from "@/components/icon-button";
 import { LoadingLines } from "@/components/loading-skeletons";
 import { useCardRows } from "@/components/dashboard-grid";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useBudgetMoney } from "@/lib/budget-money";
 import { useBudgetEntriesView, useBudgetMonthView } from "@/lib/offline-budget";
 import type { EntryCreateVariables } from "@/lib/offline-writes-budget";
@@ -25,9 +35,11 @@ import { useBudgetCategories, useBudgets } from "@/lib/queries";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { BalancesLine } from "../budget/balances";
+import { CARD_PARTS, useCardParts, type CardPart, type CardParts } from "./budget-card-parts";
 import {
   enteredWhen,
   lastEntryOf,
+  overNames,
   PACE_FROM_ROWS,
   PACE_MIN_REM,
   PACE_STACKED_REM,
@@ -51,28 +63,26 @@ export function BudgetCard() {
   const cards = useTranslations("app.home.cards");
   const t = useTranslations("app.home.budget");
   const own = useBudgets(true).data?.budgets.find((budget) => budget.mine);
-  return (
-    <DashboardCard title={cards("budget")} href={cardPath("app", "budget")}>
-      {own === undefined ? (
+  if (own === undefined) {
+    return (
+      <DashboardCard title={cards("budget")} href={cardPath("app", "budget")}>
         <LoadingLines label={t("loading")} />
-      ) : (
-        <ThisMonth budgetId={own.id} ownerId={own.memberId} lastEntry={own.lastEntry} />
-      )}
-    </DashboardCard>
-  );
+      </DashboardCard>
+    );
+  }
+  return <OwnBudgetCard budgetId={own.id} ownerId={own.memberId} lastEntry={own.lastEntry} />;
 }
 
 /**
- * The card's figures, once the person's own budget is known: left to spend, the categories over budget, the
- * balances, and when they last entered something, with waiting writes folded in as on the Month page; then, where
- * there's room, the pace chart.
+ * The card once the person's own budget is known, with the menu choosing what it shows (#2094), kept for them on
+ * this device.
  *
  * @param props - The budget.
  * @param props.budgetId - The person's own budget.
  * @param props.ownerId - Its owner, the person.
  * @param props.lastEntry - The newest transaction they entered, as the server read it (#1821).
  */
-function ThisMonth({
+function OwnBudgetCard({
   budgetId,
   ownerId,
   lastEntry,
@@ -81,8 +91,92 @@ function ThisMonth({
   readonly ownerId: string;
   readonly lastEntry: BudgetLastEntry | null | undefined;
 }) {
+  const cards = useTranslations("app.home.cards");
+  const [parts, setPart] = useCardParts(ownerId);
+  return (
+    <DashboardCard
+      title={cards("budget")}
+      href={cardPath("app", "budget")}
+      aside={<PartsMenu parts={parts} onChange={setPart} />}
+    >
+      <ThisMonth budgetId={budgetId} ownerId={ownerId} lastEntry={lastEntry} parts={parts} />
+    </DashboardCard>
+  );
+}
+
+/**
+ * The card's menu: a switch for each part it may show besides what's left to spend (#2094). It stays open between
+ * switches, so several can be turned on or off at once.
+ *
+ * @param props - The menu.
+ * @param props.parts - What shows now.
+ * @param props.onChange - Turns one part on or off.
+ */
+function PartsMenu({
+  parts,
+  onChange,
+}: {
+  readonly parts: CardParts;
+  readonly onChange: (part: CardPart, on: boolean) => void;
+}) {
   const t = useTranslations("app.home.budget");
-  const locale = useLocale();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label={t("choose")}
+            className="-my-1.5 -mr-2 text-text-muted"
+          />
+        }
+      >
+        <SlidersHorizontalIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t("show")}</DropdownMenuLabel>
+          {CARD_PARTS.map((part) => (
+            <DropdownMenuCheckboxItem
+              key={part}
+              checked={parts[part]}
+              onCheckedChange={(checked) => {
+                onChange(part, checked);
+              }}
+            >
+              {t(`parts.${part}`)}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * The card's figures, with waiting writes folded in as on the Month page: what's left to spend, beside it what was
+ * earned where chosen, then the small lines chosen (over budget, the balances, the last entry), then, where there's
+ * room and it's chosen, the pace chart.
+ *
+ * @param props - The budget.
+ * @param props.budgetId - The person's own budget.
+ * @param props.ownerId - Its owner, the person.
+ * @param props.lastEntry - The newest transaction they entered, as the server read it (#1821).
+ * @param props.parts - What the person chose to show.
+ */
+function ThisMonth({
+  budgetId,
+  ownerId,
+  lastEntry,
+  parts,
+}: {
+  readonly budgetId: string;
+  readonly ownerId: string;
+  readonly lastEntry: BudgetLastEntry | null | undefined;
+  readonly parts: CardParts;
+}) {
+  const t = useTranslations("app.home.budget");
   const money = useBudgetMoney();
   const now = useNow(useTimeZone() ?? "UTC");
   const month = now.toPlainDate().toPlainYearMonth();
@@ -91,32 +185,122 @@ function ThisMonth({
   if (figures === undefined) {
     return <LoadingLines label={t("loading")} />;
   }
+  const whole = (minor: number) => formatMoney(BigInt(minor), money, { whole: true });
   const left = figures.insights.leftToSpend;
-  const over = figures.insights.overBudget.map((id) =>
-    nameOf(categories.find((category) => category.id === id)),
-  );
+  const { expenses, income } = figures;
+  const lines = parts.over || parts.balances || parts.lastEntry;
   return (
-    <div className="flex flex-col gap-2">
-      <p className="flex items-baseline justify-between gap-3">
-        <span className="text-body text-text-muted">{t("leftToSpend")}</span>
-        <span
-          className={cn(
-            "text-title font-extrabold tabular-nums",
-            left < 0 && "text-member-coral-ink",
+    <div className="flex flex-col gap-3">
+      {/* Side by side, the two figures take the title's size, and on a card too narrow for both, a row each. */}
+      <div
+        className={cn(
+          "grid gap-x-4 gap-y-2",
+          parts.earned && "grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]",
+        )}
+      >
+        <Figure
+          large={!parts.earned}
+          // Overspent, it says so in words rather than with a minus sign.
+          label={left < 0 ? t("overBy") : t("leftToSpend")}
+          value={formatMoney(BigInt(Math.abs(left)), money)}
+          alarm={left < 0}
+          note={
+            expenses.planned > 0
+              ? t("spentOf", { spent: whole(expenses.actual), planned: whole(expenses.planned) })
+              : t("nothingPlanned")
+          }
+        />
+        {parts.earned && (
+          <Figure
+            large={false}
+            label={t("earned")}
+            value={formatMoney(BigInt(income.actual), money)}
+            note={
+              income.planned > 0 ? t("earnedOf", { planned: whole(income.planned) }) : undefined
+            }
+          />
+        )}
+      </div>
+      {lines && (
+        <div className="flex flex-col gap-1">
+          {parts.over && (
+            <OverLine
+              names={figures.insights.overBudget.map((id) =>
+                plainName(categories.find((category) => category.id === id)),
+              )}
+            />
           )}
-        >
-          {formatMoney(BigInt(left), money)}
-        </span>
-      </p>
-      <p className={cn("text-body", over.length > 0 ? "text-member-coral-ink" : "text-text-muted")}>
-        {over.length === 0
-          ? t("noneOver")
-          : t("over", { names: new Intl.ListFormat(locale).format(over) })}
-      </p>
-      <BalancesLine />
-      <LastEntry server={lastEntry} ownerId={ownerId} />
-      <Pace budgetId={budgetId} ownerId={ownerId} figures={figures} categories={categories} />
+          {parts.balances && <BalancesLine className="text-caption" />}
+          {parts.lastEntry && <LastEntry server={lastEntry} ownerId={ownerId} />}
+        </div>
+      )}
+      {parts.chart && (
+        <Pace budgetId={budgetId} ownerId={ownerId} figures={figures} categories={categories} />
+      )}
     </div>
+  );
+}
+
+/**
+ * One of the card's figures: a small label, the amount large, and a small line under it.
+ *
+ * @param props - The figure.
+ * @param props.large - The amount at the date's size, for a figure alone; beside another, at the title's.
+ * @param props.label - What it is: "Left to spend".
+ * @param props.value - The amount, written.
+ * @param props.alarm - Drawn in coral, for spending over the plan.
+ * @param props.note - The line under it, if any: "£1,240 of £2,000 spent".
+ */
+function Figure({
+  large,
+  label,
+  value,
+  alarm = false,
+  note,
+}: {
+  readonly large: boolean;
+  readonly label: string;
+  readonly value: string;
+  readonly alarm?: boolean;
+  readonly note?: string | undefined;
+}) {
+  return (
+    <p className="flex min-w-0 flex-col">
+      <span className="text-caption font-semibold text-text-muted">{label}</span>
+      <span
+        className={cn(
+          "tabular-nums",
+          large ? "text-date" : "text-title",
+          alarm && "text-member-coral-ink",
+        )}
+      >
+        {value}
+      </span>
+      {note !== undefined && <span className="text-caption text-text-muted">{note}</span>}
+    </p>
+  );
+}
+
+/**
+ * The categories over budget in one short line, "Over budget: Shopping, Travel, and 5 more", the label in coral and
+ * the names plain, without their emoji; "Nothing over budget" with none.
+ *
+ * @param props - The line.
+ * @param props.names - The categories over budget, the furthest over first.
+ */
+function OverLine({ names }: { readonly names: readonly string[] }) {
+  const t = useTranslations("app.home.budget");
+  const locale = useLocale();
+  if (names.length === 0) {
+    return <p className="text-caption text-text-muted">{t("noneOver")}</p>;
+  }
+  return (
+    <p className="line-clamp-2 text-caption text-text-muted">
+      {t.rich("over", {
+        names: overNames(names, (count) => t("more", { count }), locale),
+        label: (chunks) => <span className="font-semibold text-member-coral-ink">{chunks}</span>,
+      })}
+    </p>
   );
 }
 
@@ -144,10 +328,10 @@ function LastEntry({
     .map((write) => write.variables.body.payee ?? null);
   const last = lastEntryOf(server, waiting, now.toInstant());
   if (last === undefined) return null;
-  if (last === null) return <p className="text-body text-text-muted">{t("noEntries")}</p>;
+  if (last === null) return <p className="text-caption text-text-muted">{t("noEntries")}</p>;
   const when = enteredWhen(last.enteredAt, now.toPlainDate(), timeZone, locale);
   return (
-    <p className="text-body text-text-muted">
+    <p className="truncate text-caption text-text-muted">
       {last.payee === null
         ? t("lastEntry", { when })
         : t("lastEntryAt", { when, payee: last.payee })}
@@ -275,6 +459,16 @@ function Pace({
       )}
     </div>
   );
+}
+
+/**
+ * A category's name alone, for the short line over budget, where a row of emoji would crowd it.
+ *
+ * @param category - The category, if known yet.
+ * @returns The name, or empty while the categories load.
+ */
+function plainName(category: BudgetCategory | undefined): string {
+  return category?.name ?? "";
 }
 
 /**
