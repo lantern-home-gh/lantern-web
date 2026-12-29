@@ -16,7 +16,6 @@ import { toast } from "sonner";
 import { MerchantCombobox } from "@/components/budget/merchant-combobox";
 import { proportionsText } from "@/components/budget/proportions-draft";
 import { merchantOptions } from "@/components/budget/spend-draft";
-import { FocusableButton } from "@/components/focusable-button";
 import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { useBudgetMoney } from "@/lib/budget-money";
@@ -283,8 +282,9 @@ export function ImportPreview({
         </Button>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <FocusableButton
-          disabled={!ready || write.isPending}
+        <Button
+          pending={write.isPending}
+          disabled={!ready}
           onClick={() => {
             if (account === null) return;
             const body = importBody({
@@ -309,7 +309,7 @@ export function ImportPreview({
           }}
         >
           {write.isPending ? t("importing") : t("import", { count })}
-        </FocusableButton>
+        </Button>
         <p role="status" className="text-caption text-text-muted">
           {account === null
             ? t("nameFirst")

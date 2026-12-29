@@ -127,6 +127,7 @@ function RepeatRow({
         <Button
           type="button"
           variant="destructive"
+          pending={writes.stop.isPending}
           onClick={() => {
             writes.stop.mutate({ id: repeat.id }, { onSuccess: onStopped, onError: failure });
           }}

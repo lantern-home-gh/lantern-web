@@ -145,7 +145,7 @@ function ShareBody({
             <Button
               type="button"
               variant="destructive"
-              disabled={writes.pending}
+              pending={writes.pending}
               onClick={() => {
                 // Every part's share goes back, so the whole of one's share returns to the payer.
                 Promise.all(mine.map(({ share: each }) => writes.sendBack(each.id))).then(

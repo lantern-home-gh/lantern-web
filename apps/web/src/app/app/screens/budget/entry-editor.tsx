@@ -188,6 +188,10 @@ function EntryForm({
   const offline = useOffline();
   const [repeat, setRepeat] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Saving is several requests one after the other (a receipt, a new merchant, the transaction, a repeat), so Save's
+  // spinner follows the whole of it rather than each.
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   // A receipt chosen for a saved transaction, kept by Save (BUD-8, #2040), and the read whose suggestions were skipped.
   const demo = useDemoMode();
   const attach = useAttachReceipt();
@@ -262,6 +266,7 @@ function EntryForm({
     const shown = problem ?? (worked === null ? t("splitError") : null);
     setError(shown);
     if (shown !== null || total === null || worked === null) return;
+    setSaving(true);
     // The receipt goes first, so one that doesn't leaves the transaction as it was (BUD-8, #2040).
     if (pickedReceipt !== null && entry !== null) {
       try {
@@ -594,7 +599,9 @@ function EntryForm({
       className="contents"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        void save().finally(() => {
+          setSaving(false);
+        });
       }}
     >
       <ResponsiveDialogBody className="flex flex-col gap-4">
@@ -756,8 +763,11 @@ function EntryForm({
             <Button
               type="button"
               variant="destructive"
+              pending={removing}
               onClick={() => {
+                setRemoving(true);
                 writes.remove(entry).then(onDone, () => {
+                  setRemoving(false);
                   setError(t("saveError"));
                 });
               }}
@@ -778,10 +788,7 @@ function EntryForm({
         <Button type="button" variant="ghost" onClick={onDone}>
           {t("cancel")}
         </Button>
-        <Button
-          type="submit"
-          disabled={writes.pending || repeats.create.isPending || attach.isPending}
-        >
+        <Button type="submit" pending={saving} disabled={removing}>
           {t("save")}
         </Button>
       </ResponsiveDialogFooter>

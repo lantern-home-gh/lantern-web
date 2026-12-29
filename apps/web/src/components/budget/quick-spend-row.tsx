@@ -6,6 +6,7 @@
 "use client";
 
 import type { BudgetCategoryKind, BudgetMerchant, MoneyLocale } from "@app/shared";
+import { PlusIcon } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { DateField } from "@/components/date-field";
 import { TextField } from "@/components/text-field";
@@ -51,6 +52,8 @@ export interface QuickSpendWords {
  * @param props.newKey - A key for each new part.
  * @param props.words - Its words.
  * @param props.splitLine - The adult's own split for the merchant in words, or null for none.
+ * @param props.sending - What was added is on its way, so Add spins; the next can still be added.
+ * @param props.waiting - A new merchant is being added first, so Add spins and can't be pressed until it's there.
  * @param props.error - Why the last Add didn't go, or null.
  * @param props.actions - More buttons beside Add.
  */
@@ -68,6 +71,8 @@ export function QuickSpendRow({
   newKey,
   words,
   splitLine,
+  sending = false,
+  waiting = false,
   error,
   actions,
 }: {
@@ -88,6 +93,8 @@ export function QuickSpendRow({
   readonly newKey: () => string;
   readonly words: QuickSpendWords;
   readonly splitLine: string | null;
+  readonly sending?: boolean;
+  readonly waiting?: boolean;
   readonly error: string | null;
   readonly actions?: ReactNode;
 }) {
@@ -177,7 +184,11 @@ export function QuickSpendRow({
         {merchant("min-w-48 flex-1")}
         <div className="min-w-40 flex-1">{memo}</div>
         <div className="w-44">{date}</div>
-        <Button type="submit">{words.add}</Button>
+        {/* The spinner takes the plus's place, so the row keeps its shape (#2089). */}
+        <Button type="submit" pending={sending || waiting} pressableWhilePending disabled={waiting}>
+          <PlusIcon data-icon="inline-start" />
+          {words.add}
+        </Button>
         {actions}
       </div>
       <BillPartsEditor

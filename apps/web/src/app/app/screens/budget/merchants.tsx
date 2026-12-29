@@ -89,6 +89,8 @@ export function MerchantsPage({ onBack }: { readonly onBack: () => void }) {
   const failed = () => {
     toast(t("failures.unavailable"));
   };
+  // The suggestion being marked not the same, whose button spins.
+  const keptApart: readonly string[] = writes.notSame.isPending ? writes.notSame.variables.ids : [];
 
   return (
     <section className="flex flex-col gap-4">
@@ -144,6 +146,9 @@ export function MerchantsPage({ onBack }: { readonly onBack: () => void }) {
                           size="sm"
                           className="h-auto px-1.5 py-0.5 text-caption"
                           aria-label={t("forget", { text: alias.pattern, name: merchant.name })}
+                          pending={
+                            writes.forget.isPending && writes.forget.variables.aliasId === alias.id
+                          }
                           onClick={() => {
                             writes.forget.mutate(
                               { id: merchant.id, aliasId: alias.id },
@@ -220,6 +225,7 @@ export function MerchantsPage({ onBack }: { readonly onBack: () => void }) {
                   notSame: t("notSame"),
                   notSameLabel: t("notSameOf", { merge: merge.name, keep: keep.name }),
                 }}
+                pending={keptApart.includes(keep.id) && keptApart.includes(merge.id)}
                 onMerge={() => {
                   const merchant = all.find((each) => each.id === merge.id);
                   if (merchant !== undefined) setMerging({ merchant, into: keep.id });
@@ -245,6 +251,7 @@ export function MerchantsPage({ onBack }: { readonly onBack: () => void }) {
                   variant="ghost"
                   size="sm"
                   aria-label={t("restoreOf", { name: merchant.name })}
+                  pending={writes.update.isPending && writes.update.variables.id === merchant.id}
                   onClick={() => {
                     writes.update.mutate(
                       { id: merchant.id, patch: { archived: false } },

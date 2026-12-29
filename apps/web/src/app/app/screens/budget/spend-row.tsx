@@ -28,7 +28,8 @@ import { readRecentMerchants, rememberMerchant } from "./recent-merchants";
 
 /**
  * Quick add's row, sending what it adds (BUD-9): a queued `POST /budget/entries`, offline too, and online a new
- * merchant's `POST /budget/merchants` first. After an add the row starts again on the same day.
+ * merchant's `POST /budget/merchants` first. After an add the row starts again on the same day. Add spins until the
+ * server has the transaction, or until it's queued offline (#2089).
  *
  * @param props - Where it adds.
  * @param props.month - The month shown, whose day it starts on.
@@ -74,6 +75,8 @@ export function SpendRow({
   };
 
   const submit = async (typed: SpendDraft) => {
+    // Still adding the last one's new merchant: sent again now, it would add the transaction twice.
+    if (merchantWrites.add.isPending) return;
     const resolved = resolveTyped(typed, merchants, money, () => newUuidv7());
     const request = spendRequest(resolved, {
       id: newUuidv7(),
@@ -136,6 +139,8 @@ export function SpendRow({
         parts: words.parts,
       }}
       splitLine={splitLine(merchant, draft, kindOf, adults, locale, t)}
+      sending={writes.pending}
+      waiting={merchantWrites.add.isPending}
       error={error}
     />
   );
