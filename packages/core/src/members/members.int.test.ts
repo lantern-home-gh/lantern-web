@@ -2,7 +2,7 @@
 // what, the last-admin guard, and sign-outs.
 
 // Listing and ordering; who may create, edit, deactivate, and give logins (admins) and set PINs (admins, adults for
-// themselves); the last-admin guard, including two admins demoting each other at once; a deactivation signs the member
+// themselves), and none of what outlasts it from a display unlocked with a PIN; the last-admin guard, including two admins demoting each other at once; a deactivation signs the member
 // out; a PIN change clears the lockout; a login reset signs the member out and lets the new password in; audit rows
 // carry no secrets.
 
@@ -325,6 +325,44 @@ describe("setMemberPin", () => {
       failedAttempts: 0,
       lockedUntil: null,
     });
+  });
+});
+
+describe("a display unlocked with an admin's PIN", () => {
+  // Issue #2122: a PIN watched at the wall let a child make their own login an admin, or set a PIN of their own on an
+  // adult, and both outlasted the two minutes the display was unlocked.
+  const unlocked = (memberId: string): Principal => ({
+    kind: "device-elevated",
+    deviceId: "d1",
+    memberId,
+    role: "admin",
+  });
+  const refused = expect.objectContaining({ code: "session_required" }) as Error;
+
+  it("MEM-1: can't change a role, reactivate someone, or set a PIN", async () => {
+    await expect(updateMember(db, unlocked(joId), kitId, { role: "admin" })).rejects.toThrow(
+      refused,
+    );
+    await expect(setMemberPin(db, unlocked(joId), samId, "1234")).rejects.toThrow(refused);
+    await expect(setMemberPin(db, unlocked(joId), joId, "1234")).rejects.toThrow(refused);
+    await deactivateMember(db, jo, kitId);
+    await expect(updateMember(db, unlocked(joId), kitId, { active: true })).rejects.toThrow(
+      refused,
+    );
+    expect(await db.member.findUniqueOrThrow({ where: { id: kitId } })).toMatchObject({
+      role: "child",
+      active: false,
+    });
+    await updateMember(db, jo, kitId, { active: true });
+  });
+
+  it("MEM-1: still changes what doesn't outlast the PIN, the member's own role sent along or not", async () => {
+    const { color, role } = await db.member.findUniqueOrThrow({ where: { id: kitId } });
+
+    const changed = await updateMember(db, unlocked(joId), kitId, { color: "lime", role });
+
+    expect(changed).toMatchObject({ color: "lime", role: "child" });
+    await updateMember(db, jo, kitId, { color });
   });
 });
 

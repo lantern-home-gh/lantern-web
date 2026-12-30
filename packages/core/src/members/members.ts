@@ -217,7 +217,8 @@ export async function setOwnAvatar(
  * @param id - The member's id.
  * @param input - The validated fields to change; fields left out, or equal to the current value, are ignored.
  * @returns The member afterwards.
- * @throws ForbiddenError (`admin_only`) for anyone else; NotFoundError for an unknown id; ConflictError
+ * @throws ForbiddenError (`admin_only`) for anyone else, and (`session_required`) for a display changing a role or
+ *   reactivating someone, even with an admin's PIN; NotFoundError for an unknown id; ConflictError
  *   (`last_admin`) when the change would leave no active admin with a login, or (`retry`) when a concurrent change
  *   got in first; ValidationFailedError (`unknown_photo`) for an avatar that isn't a ready library photo or a picture.
  * Side effects: may copy a picture's files and row; writes `member`, may delete `member_pin` and `session` rows, takes
@@ -244,6 +245,9 @@ export async function updateMember(
     const current = await findMember(tx, id);
     const data = changedFields(current, { ...input, avatarPhotoId });
     if (Object.keys(data).length === 0) return toMember(current);
+    // SECURITY: a role, or a login let back in, stays after the PIN that lent a display its admin's role runs out, so
+    // someone who watched the PIN could make their own login an admin for good (#2122).
+    if (data.role !== undefined || data.active === true) requireSession(principal);
     if (isSignedInAdmin(current) && (data.active === false || (data.role ?? "admin") !== "admin")) {
       await assertAnotherAdmin(tx, current.id);
     }
@@ -294,8 +298,8 @@ export async function deactivateMember(db: Db, principal: Principal, id: string)
  * @param principal - Who is asking: an admin, for any adult or admin, or an adult for themselves.
  * @param id - The member's id.
  * @param pin - The validated digits.
- * @throws ForbiddenError for anyone else; NotFoundError for an unknown id; ConflictError (`member_inactive`) for a
- *   deactivated member; ValidationFailedError (`pin_not_allowed`) for a child or contributor.
+ * @throws ForbiddenError for anyone else, and (`session_required`) for a display, even with a PIN; NotFoundError for an
+ *   unknown id; ConflictError (`member_inactive`) for a deactivated member; ValidationFailedError (`pin_not_allowed`) for a child or contributor.
  * Side effects: writes `member_pin` and `audit_log` (`member.pin_set`, without the PIN or its hash).
  */
 export async function setMemberPin(
@@ -305,6 +309,8 @@ export async function setMemberPin(
   pin: string,
 ): Promise<void> {
   authorize(principal, "members.pin", { memberId: id });
+  // SECURITY: a PIN set at the wall would go on working after the one watched there was changed (#2122).
+  requireSession(principal);
   const member = await findMember(db, id);
   assertActive(member);
   if (member.role !== "admin" && member.role !== "adult") {
@@ -324,8 +330,9 @@ export async function setMemberPin(
 
 /**
  * Refuses anything but a signed-in person's own session. An admin's PIN lends a display the admin's role (decision 60),
- * but a PIN is short and can be watched at the wall, so it must not become a lasting takeover of a login's email and
- * password; the other credential actions already need a session (#1353).
+ * but a PIN is short and can be watched at the wall, so it must not become a lasting takeover: of a login's email and
+ * password (#1353), or through a role, a reactivation, or a new PIN (#2122). The other credential actions already need
+ * a session.
  *
  * @param principal - Who is asking.
  * @throws ForbiddenError (`session_required`) for a display, elevated or not.
@@ -333,7 +340,7 @@ export async function setMemberPin(
 function requireSession(principal: Principal): void {
   if (principal.kind !== "user") {
     throw new ForbiddenError(
-      "Sign in to change logins; a display can't, even with a PIN.",
+      "Sign in to change logins, roles, and PINs, or to reactivate someone; a display can't, even with a PIN.",
       "session_required",
     );
   }
