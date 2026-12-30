@@ -222,6 +222,8 @@ model BudgetSettlement {
   // Minor units, above zero (a CHECK).
   amount       BigInt
   date         DateTime  @db.Date
+  // The month it's for, its first day (a CHECK), whatever day it was paid; null for one toward the whole balance.
+  month        DateTime? @db.Date
   note         String?   @db.VarChar(1000)
   deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(3)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

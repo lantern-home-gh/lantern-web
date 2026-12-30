@@ -90,6 +90,7 @@ export interface DemoBudget {
     readonly toMemberId: string;
     readonly amount: bigint;
     readonly date: Temporal.PlainDate;
+    readonly month: Temporal.PlainYearMonth;
     readonly note: string;
   }[];
   readonly repeats: readonly {
@@ -355,6 +356,7 @@ export function demoBudget(today: Temporal.PlainDate, alexId: string, samId: str
         toMemberId: alexId,
         amount: 100_000n,
         date: lastMonth.toPlainDate({ day: 28 }),
+        month: lastMonth,
         note: "Last month's share of the rent",
       },
     ],

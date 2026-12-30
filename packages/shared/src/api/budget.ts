@@ -564,6 +564,11 @@ export const budgetBalanceItemSchema = z.object({
   label: z.string().nullable(),
   /** Above zero it adds to what the other owes the reader; below zero, to what the reader owes them. */
   amount: figureSchema,
+  /**
+   * The month a repayment was for, or null for one toward the whole balance and for a split, which its day places.
+   * Optional, as balances a browser cached before repayments had months lack it.
+   */
+  month: yearMonthSchema.nullable().optional(),
 });
 
 /** The reader's balance with one other adult (BUD-5): above zero they owe the reader, below zero the reader owes them. */
@@ -585,6 +590,8 @@ export const budgetSettlementSchema = z.object({
   amount: minorAmountSchema,
   date: plainDateSchema,
   note: z.string().nullable(),
+  /** The month it was for, or null for the whole balance, as a server from before repayments had months answers. */
+  month: yearMonthSchema.nullable().default(null),
 });
 
 /** Body of POST /budget/settlements: who paid whom back, one of them the caller; `id` may be minted in the browser. */
@@ -595,6 +602,8 @@ export const newBudgetSettlementSchema = z.object({
   amount: minorAmountSchema.min(1),
   date: plainDateSchema,
   note: z.string().trim().min(1).max(1000).nullable().default(null),
+  /** The month it's for, whatever day it was paid; null, or left out, for the whole balance. */
+  month: yearMonthSchema.nullable().default(null),
 });
 
 export type BudgetBalanceItem = z.infer<typeof budgetBalanceItemSchema>;

@@ -267,6 +267,7 @@ export {
   type YearFigures,
   type YearLine,
 } from "./budget/figures";
+export { balanceByMonth, type BalanceByMonth, type BalanceMonth } from "./budget/balance-months";
 export { leftOutOfCharts, splitForChart, type ChartCategory } from "./budget/chart-lines";
 export {
   categoryTops,

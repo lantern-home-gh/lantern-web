@@ -7,7 +7,12 @@ process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
 
 import { budgetMonth, getDb, type Principal } from "@app/core";
-import { budgetBalancesResponseSchema, budgetSettlementSchema, Temporal } from "@app/shared";
+import {
+  balanceByMonth,
+  budgetBalancesResponseSchema,
+  budgetSettlementSchema,
+  Temporal,
+} from "@app/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 import { POST } from "../settlements/route";
@@ -156,6 +161,31 @@ describe("/api/v1/budget/balances", () => {
     expect((await remove(seed.admin)).status).toBe(204);
     expect((await remove(seed.admin)).status).toBe(204);
     expect((await balancesOf(seed.admin))[0]?.amount).toBe(10_000);
+  });
+
+  it("BUD-5: keeps the month a repayment was for, whatever day it was paid, and none for the whole balance", async () => {
+    const paid = { fromMemberId: sam, toMemberId: jo, amount: 4_000, date: "2031-04-02" };
+    const march = await settle({ ...paid, month: "2031-03" }, seed.adult);
+    expect(march.status).toBe(201);
+    const recorded = budgetSettlementSchema.parse(await march.json());
+    expect(recorded.month?.toString()).toBe("2031-03");
+    // As an app from before repayments had months sends it.
+    const whole = budgetSettlementSchema.parse(await (await settle(paid, seed.adult)).json());
+    expect(whole.month).toBeNull();
+    expect((await settle({ ...paid, month: "2031-13" }, seed.adult)).status).toBe(400);
+
+    const [balance] = await balancesOf(seed.admin);
+    const monthOf = (id: string) => balance?.items.find((item) => item.id === id)?.month;
+    expect(monthOf(recorded.id)?.toString()).toBe("2031-03");
+    expect(monthOf(whole.id)).toBeNull();
+    // March still owes what neither repayment covered.
+    expect(
+      balanceByMonth(balance?.items ?? []).months.map(({ month, amount }) => [
+        month.toString(),
+        amount,
+      ]),
+    ).toEqual([["2031-03", 2_000]]);
+    await db.budgetSettlement.deleteMany({ where: { id: { in: [recorded.id, whole.id] } } });
   });
 
   it("BUD-5: records only one's own repayments, between two adults", async () => {
