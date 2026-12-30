@@ -47,13 +47,15 @@ const NOT_FOUND_MESSAGE = /^Not found or no [\w.]+ access$/;
 /** Redirects followed on the same host, such as a proxy's move to HTTPS. */
 const MAX_REDIRECTS = 3;
 
-/** A call's method, its JSON body, and whether it sends the key (all but the version do). */
+/** A call's method, its body, whether it sends the key (all but the version do), and whether every Immich answers it. */
 interface CallInit {
   readonly method?: string;
   readonly body?: unknown;
   /** A multipart body instead of JSON, for an upload; fetch sets its boundary. */
   readonly form?: FormData;
   readonly auth?: boolean;
+  /** A call that names no album or photo: a 404 means the address isn't Immich's, not that a record is gone (#2100). */
+  readonly everyServer?: boolean;
 }
 
 /** Where Lantern reaches an Immich server, and the key it uses. */
@@ -272,7 +274,7 @@ export function createImmichClient(
         url = next;
         continue;
       }
-      if (!response.ok) throw failure(await codeForFailure(response));
+      if (!response.ok) throw failure(await codeForFailure(response, init.everyServer === true));
       try {
         return {
           bytes: await readCappedBytes(response, limit.bytes),
@@ -308,7 +310,7 @@ export function createImmichClient(
   }
 
   const version = async (): Promise<ImmichVersion> => {
-    const found = await json(versionSchema, "/server/version", { auth: false });
+    const found = await json(versionSchema, "/server/version", { auth: false, everyServer: true });
     if (found.major < MIN_MAJOR) throw failure("immich_unsupported");
     return found;
   };
@@ -317,7 +319,7 @@ export function createImmichClient(
     version,
 
     albums: async () =>
-      (await json(z.array(albumSchema), "/albums")).map((album) => ({
+      (await json(z.array(albumSchema), "/albums", { everyServer: true })).map((album) => ({
         id: album.id,
         name: album.albumName,
         assetCount: album.assetCount,
@@ -494,12 +496,14 @@ function toAsset(asset: z.output<typeof assetSchema>): ImmichAsset {
  * The code for a failed answer.
  *
  * @param response - The answer; a 400's body is read for Immich's not-found message.
+ * @param everyServer - Whether every Immich answers the call, so a 404 comes from something else at the address, such
+ *   as a proxy a mistyped name reaches through wildcard DNS.
  * @returns The code.
  */
-async function codeForFailure(response: Response): Promise<ImmichErrorCode> {
+async function codeForFailure(response: Response, everyServer: boolean): Promise<ImmichErrorCode> {
   const { status } = response;
   if (status === 401 || status === 403) return "immich_unauthorized";
-  if (status === 404) return "immich_not_found";
+  if (status === 404) return everyServer ? "immich_bad_response" : "immich_not_found";
   if (status >= 500) return "immich_unreachable";
   if (status === 400) {
     try {

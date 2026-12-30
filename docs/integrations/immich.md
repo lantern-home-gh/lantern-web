@@ -133,9 +133,9 @@ Every failure is an `UnavailableError` (502 from a route) with one of these code
 |---|---|
 |`immich_unreachable`|a network failure, a timeout, or a 5xx|
 |`immich_unauthorized`|401 or 403|
-|`immich_not_found`|404, or a 400 whose message is `Not found or no <permission> access`, such as an album deleted in Immich|
+|`immich_not_found`|404 for an album or a photo, or a 400 whose message is `Not found or no <permission> access`, such as an album deleted in Immich|
 |`immich_unsupported`|a server older than 2.0|
-|`immich_bad_response`|any other status, a redirect to another host, an answer over its limit, or one that doesn't parse|
+|`immich_bad_response`|a 404 for the version or the album list, which every Immich answers, so the address is something else's (a mistyped name that wildcard DNS sends to a proxy, #2100); any other status, a redirect to another host, an answer over its limit, or one that doesn't parse|
 
 Immich's access checks answer a record that doesn't exist, or that the key may not see, with **400** `{"message": "Not found or no album.read access"}` (or `asset.view` for a preview), not 404; only `GET /assets/{id}/original` answers a plain 404. Seen on 3.3.5 (below), so Lantern reads that message as `immich_not_found`.
 
