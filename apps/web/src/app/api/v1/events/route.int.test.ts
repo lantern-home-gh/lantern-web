@@ -3,7 +3,7 @@
 // POST creates single and recurring events for admins, adults, and displays (403 for a child and a contributor),
 // refuses bad shapes (400 from the schema, 422 from the calendar), refuses a reused id, and publishes an `event`
 // notice; GET expands the range, filters by member, resolves members from the calendar's defaults, and still shows a
-// daily series ten years old.
+// daily series ten years old, and a series whose next day never comes.
 
 process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
@@ -218,5 +218,36 @@ describe("GET /api/v1/events", () => {
       ["Vitamins", "2026-10-24T08:00:00Z"],
       ["Vitamins", "2026-10-25T09:00:00Z"],
     ]);
+  });
+
+  // Issue #2112: a display could store a rule whose day never comes, and the next calendar read never answered.
+  it("answers for a series whose next day never comes, with or without a COUNT", async () => {
+    for (const rrule of [
+      "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30",
+      "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30;COUNT=5",
+    ]) {
+      const created = await call(POST, "POST", "/api/v1/events", {
+        principal: seed.display,
+        body: {
+          title: "Never",
+          when: { allDay: true, startDate: "2027-12-01", endDate: "2027-12-02" },
+          rrule,
+          memberIds: [seed.ids.child],
+        },
+      });
+      expect(created.status).toBe(201);
+    }
+    const titles = async (range: string) => {
+      const path = `/api/v1/events?${range}&members=${seed.ids.child}`;
+      const response = await call(GET, "GET", path, { principal: seed.child });
+      expect(response.status).toBe(200);
+      return occurrencesResponseSchema.parse(await response.json()).map((o) => o.title);
+    };
+
+    expect(await titles("start=2027-11-29T00:00:00Z&end=2027-12-06T00:00:00Z")).toEqual([
+      "Never",
+      "Never",
+    ]);
+    expect(await titles("start=2027-12-27T00:00:00Z&end=2028-01-03T00:00:00Z")).toEqual([]);
   });
 });

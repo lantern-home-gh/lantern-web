@@ -3,7 +3,7 @@
 
 import { Temporal } from "@app/shared";
 import ICAL from "ical.js";
-import { nextTime } from "./expand";
+import { iteratorOf, nextTime } from "./bounded-iterator";
 import type { EventRecord, When } from "./types";
 
 /** The bounds; `spanEnd` null means the series never ends. */
@@ -86,7 +86,8 @@ function lengthOf(when: When): Temporal.Duration {
  */
 function lastByCount(recur: ICAL.Recur, when: When): Temporal.Instant | null {
   const first = when.allDay ? when.startDate : when.start.toZonedDateTimeISO(when.tzid);
-  const iterator = recur.iterator(
+  const iterator = iteratorOf(
+    recur,
     ICAL.Time.fromData(
       when.allDay
         ? { year: first.year, month: first.month, day: first.day, isDate: true }
@@ -101,6 +102,7 @@ function lastByCount(recur: ICAL.Recur, when: When): Temporal.Instant | null {
           },
     ),
   );
+  if (iterator === null) return null;
   let last: ICAL.Time | undefined;
   for (let walked = 0; walked < MAX_COUNT_WALK; walked += 1) {
     const next = nextTime(iterator);

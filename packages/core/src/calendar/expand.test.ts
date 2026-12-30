@@ -3,7 +3,7 @@
 
 // Weekly recurrence with an EXDATE and an override; DST weekends in Europe/London and America/New_York for a 09:00
 // event and one in the changed hour (spring gap, autumn overlap); multi-day all-day events; an event crossing midnight;
-// a range starting mid-occurrence; COUNT and UNTIL; series older than the per-range bound, whose walk skips ahead to
+// a range starting mid-occurrence; COUNT and UNTIL; a rule whose next day never comes; series older than the per-range bound, whose walk skips ahead to
 // the range, checked against a walk from DTSTART; effective members (by hand, by keyword rule, by calendar) and
 // colour.
 
@@ -349,6 +349,33 @@ describe("CAL-8: COUNT and UNTIL", () => {
       "2026-02-09T18:00:00Z",
       "2026-02-16T18:00:00Z",
     ]);
+  });
+});
+
+describe("CAL-8: a series whose next day never comes", () => {
+  // Issue #2112: ical.js looked for 30 February for ever inside one step, so one such event from a subscribed calendar
+  // stopped the server for the whole household on every calendar read.
+  it("shows its first day and nothing after, and leaves the other events showing", () => {
+    const never = allDay("never", "2026-12-01", "2026-12-02", {
+      rrule: "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30",
+    });
+    const piano = timed("piano", "2026-12-07T15:00", "2026-12-07T15:30", "Europe/London", {
+      rrule: "FREQ=WEEKLY",
+    });
+
+    const first = expand([never, piano], range("2026-11-30T00:00:00Z", "2026-12-07T00:00:00Z"));
+    const later = expand([never, piano], range("2026-12-28T00:00:00Z", "2027-01-04T00:00:00Z"));
+
+    expect(first.map((o) => o.originalStart)).toEqual(["2026-12-01"]);
+    expect(later.map((o) => o.originalStart)).toEqual(["2026-12-28T15:00:00Z"]);
+  });
+
+  it("shows nothing of a series whose first day is never found", () => {
+    const never = timed("never", "2023-02-06T09:00", "2023-02-06T10:00", "Europe/London", {
+      rrule: "FREQ=MONTHLY;INTERVAL=48;BYDAY=5MO",
+    });
+
+    expect(expand([never], range("2023-02-01T00:00:00Z", "2027-03-01T00:00:00Z"))).toEqual([]);
   });
 });
 

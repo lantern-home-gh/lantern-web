@@ -44,4 +44,10 @@ describe("spanOf", () => {
   it("leaves a rule with no end open", () => {
     expect(spanOf({ when: timed, rrule: "FREQ=DAILY" }).spanEnd).toBeNull();
   });
+
+  // Issue #2112: walking the COUNT never ended, so saving such an event held the server's thread for good.
+  it("leaves a COUNT rule open when its days never come", () => {
+    const rrule = "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30;COUNT=5";
+    expect(spanOf({ when: allDay, rrule }).spanEnd).toBeNull();
+  });
 });

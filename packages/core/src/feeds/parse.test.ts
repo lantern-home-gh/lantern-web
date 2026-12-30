@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { Temporal } from "@app/shared";
 import { describe, expect, it } from "vitest";
+import { spanOf } from "../calendar/span";
 import { FeedError } from "./fetch";
 import { parseFeed, type ParsedEvent } from "./parse";
 
@@ -200,6 +201,27 @@ describe("parseFeed on overrides whose series isn't in the file", () => {
   it("leaves an override with its series in the file as before", () => {
     const { events } = parseFeed(fixture("icloud-family.ics"), HOUSEHOLD);
     expect(events.every((event) => event.lone === null)).toBe(true);
+  });
+});
+
+describe("parseFeed on a repeat rule whose day never comes", () => {
+  // Issue #2112: kept as any rule is, since its first day is real; the calendar ends the series there.
+  it("keeps the event and gives it bounds", () => {
+    const text = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:never",
+      "DTSTART;VALUE=DATE:20261201",
+      "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30;COUNT=5",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+
+    const [event] = parseFeed(text, HOUSEHOLD).events;
+
+    expect(event?.rrule).toBe("FREQ=DAILY;COUNT=5;BYMONTH=2;BYMONTHDAY=30");
+    expect(event === undefined ? undefined : spanOf(event).spanEnd).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@
 
 import { Temporal, type MemberColor } from "@app/shared";
 import ICAL from "ical.js";
+import { iteratorOf, nextTime } from "./bounded-iterator";
 import { originalStartOf, parseOriginalStart } from "./keys";
 import type {
   AllDayWhen,
@@ -45,6 +46,7 @@ const MAX_OCCURRENCES_PER_SERIES = 2000;
 /**
  * A bound on the occurrences one walk steps through, wherever it starts, so a rule that can't skip ahead (monthly,
  * yearly, a COUNT, a BYMONTH) still stops: about 55 years of a daily rule, and about a tenth of a second of ical.js.
+ * It counts what ical.js returns; how far ical.js looks for each is bounded in `bounded-iterator.ts`.
  */
 const MAX_WALK_PER_SERIES = 20_000;
 
@@ -169,9 +171,11 @@ function* iterate(
     const from = fromStart
       ? startDate
       : walkStart(recur, startDate.toPlainDateTime(), latest, true).toPlainDate();
-    const iterator = recur.iterator(
+    const iterator = iteratorOf(
+      recur,
       ICAL.Time.fromData({ year: from.year, month: from.month, day: from.day, isDate: true }),
     );
+    if (iterator === null) return;
     for (const next of walk(iterator)) {
       const date = Temporal.PlainDate.from({ year: next.year, month: next.month, day: next.day });
       if (until !== null && Temporal.PlainDate.compare(date, until as Temporal.PlainDate) > 0) {
@@ -194,7 +198,8 @@ function* iterate(
   // range starts (the slack for offsets is `walkStart`'s).
   const latest = range.start.toZonedDateTimeISO(tzid).toPlainDateTime().subtract(duration);
   const first = fromStart ? dtstart : walkStart(recur, dtstart, latest, false);
-  const iterator = recur.iterator(
+  const iterator = iteratorOf(
+    recur,
     ICAL.Time.fromData({
       year: first.year,
       month: first.month,
@@ -205,6 +210,7 @@ function* iterate(
       isDate: false,
     }),
   );
+  if (iterator === null) return;
   for (const next of walk(iterator)) {
     const wall = Temporal.PlainDateTime.from({
       year: next.year,
@@ -361,18 +367,6 @@ function boundAfter(master: EventRecord, originalStart: OriginalStart): Temporal
   return master.when.allDay
     ? dayStart((key as Temporal.PlainDate).add({ days: 1 }), "UTC")
     : (key as Temporal.Instant).add({ seconds: 1 });
-}
-
-/**
- * The next occurrence from an ical.js iterator.
- *
- * @param iterator - The iterator.
- * @returns The next wall-clock time, or `null` when the rule is exhausted (ical.js returns null, whatever its types say).
- */
-export function nextTime(iterator: ICAL.RecurIterator): ICAL.Time | null {
-  // NOTE: the typings say `next()` always returns a Time; at the end of the rule it returns null.
-  const next: unknown = iterator.next();
-  return next instanceof ICAL.Time ? next : null;
 }
 
 /**
