@@ -57,6 +57,16 @@ interface Logged {
 }
 
 /**
+ * Text as PostgreSQL can store it: it refuses a NUL character, which an encoded word in a header can hold.
+ *
+ * @param text - What the message gave.
+ * @returns The text without NULs.
+ */
+function storable(text: string): string {
+  return text.replaceAll("\u0000", "");
+}
+
+/**
  * The addresses allowed to send to the inbox (EML-2): the logins of active members, and the mailbox's extra senders,
  * lowercase.
  *
@@ -135,7 +145,8 @@ async function record(
  *   invite Lantern acts on (a REPLY, say);
  * - anything else becomes an `email` AI import, queued, while AI is on, and is logged as `queued`; with AI off, it is
  *   logged as `logged`;
- * - a message too big or unreadable, or one whose invite fails, is logged as `failed` with why.
+ * - a message too big or unreadable, or one whose invite fails, is logged as `failed` with why, by its place in the
+ *   mailbox alone when its own headers can't be stored.
  *
  * Side effects: an `inbox_message` row and an `inbox` notice, and what applying the calendar parts writes or the
  * `ai_import` row, in one transaction, so an invite applied or an import made is always logged; then the import's
@@ -170,12 +181,12 @@ export async function processMessage(
     return logFailure(db, read, "Lantern couldn't read the message.");
   }
   const date = mail.date?.getTime();
-  const headerId = mail.messageId?.trim() ?? "";
+  const headerId = storable(mail.messageId ?? "").trim();
   const senders = mail.from?.value ?? [];
   const message: Logged = {
     messageId: headerId === "" ? fallbackId : headerId.slice(0, 998),
-    from: (senders[0]?.address ?? "").toLowerCase(),
-    subject: mail.subject ?? "",
+    from: storable(senders[0]?.address ?? "").toLowerCase(),
+    subject: storable(mail.subject ?? ""),
     receivedAt:
       date === undefined || Number.isNaN(date)
         ? read.receivedAt
@@ -212,7 +223,9 @@ export async function processMessage(
         if ((await tx.aiProvider.findUnique({ where: { singleton: true } })) === null) {
           return record(tx, message, "logged", []);
         }
-        const text = [`Subject: ${message.subject}`, "", mail.text ?? ""].join("\n").trim();
+        const text = [`Subject: ${message.subject}`, "", storable(mail.text ?? "")]
+          .join("\n")
+          .trim();
         made.importId = await createEmailImport(tx, text);
         return record(tx, message, "queued", [{ kind: "ai_import", importId: made.importId }]);
       }
@@ -226,7 +239,12 @@ export async function processMessage(
   } catch {
     // Everything it wrote rolled back. A repeat logged meanwhile by a second read makes logFailure's insert a
     // duplicate, which it takes as a repeat.
-    return logFailure(db, message, "Lantern couldn't apply the message's invite.");
+    const reason = "Lantern couldn't apply the message's invite.";
+    // SECURITY: anyone can write to the inbox, and what a message says of itself can be something PostgreSQL refuses
+    // (a date in the year 0, a Message-ID too long for its index). Logged then with only its place in the mailbox:
+    // left to throw, the watcher would never get past it, and no later message would be read (#2121). With the
+    // database down this throws too, so the message is read again once it's back.
+    return logFailure(db, message, reason).catch(() => logFailure(db, read, reason));
   }
   if (made.importId !== null) {
     await (deps.queueImport ?? queueAiImport)({ importId: made.importId });

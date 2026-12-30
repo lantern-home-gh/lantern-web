@@ -1,8 +1,9 @@
 // watcher.int.test.ts: the inbox watcher against a real Postgres and a fake IMAP session, from reading messages in UID
 // order to failures, recovery, and reconnecting.
 
-// Covered: messages read past the last UID in order, a changed UIDVALIDITY, a message too large to download, mail
-// arriving while it waits, polling, failures and recovery, and reconnecting only when the settings change.
+// Covered: messages read past the last UID in order, a changed UIDVALIDITY, a message too large to download, one whose
+// headers can't be stored, mail arriving while it waits, polling, failures and recovery, and reconnecting only when the
+// settings change.
 // The real session against GreenMail is in watcher-greenmail.int.test.ts.
 
 import { readFileSync } from "node:fs";
@@ -91,6 +92,40 @@ async function until(check: () => Promise<boolean>): Promise<void> {
   throw new Error("Timed out waiting");
 }
 
+/**
+ * A stranger's message with headers of its own.
+ *
+ * @param headers - The headers that aren't ordinary.
+ * @param headers.subject - Its subject.
+ * @param headers.id - Its Message-ID.
+ * @param headers.date - Its date.
+ * @returns The message's source.
+ */
+function strangers(headers: { subject?: string; id?: string; date?: string }): Buffer {
+  return Buffer.from(
+    [
+      "From: Stranger <offers@shop.example>",
+      "To: family@example.com",
+      `Subject: ${headers.subject ?? "Hello"}`,
+      `Message-ID: ${headers.id ?? "<odd-1@shop.example>"}`,
+      `Date: ${headers.date ?? "Fri, 23 Oct 2026 17:04:11 +0000"}`,
+      "",
+      "Hello",
+    ].join("\r\n"),
+  );
+}
+
+/**
+ * Characters of three bytes each that don't compress away, past what a PostgreSQL index entry holds.
+ *
+ * @returns 990 of them, all different.
+ */
+function longId(): string {
+  return Array.from({ length: 990 }, (_, index) => String.fromCodePoint(0x4e00 + index * 7)).join(
+    "",
+  );
+}
+
 const mailbox = () => db.inboxMailbox.findUniqueOrThrow({ where: { singleton: true } });
 
 beforeAll(async () => {
@@ -144,6 +179,28 @@ describe("checkMailboxOnce", () => {
     expect(await checkMailboxOnce(db, server.session())).toBe(0);
     expect(await mailbox()).toMatchObject({ uidValidity: 8n, lastUid: 4n });
     expect(server.downloads).toEqual([]);
+  });
+
+  // Issue #2121: PostgreSQL refused the log's row, and the row saying it failed, so the check threw before saving its
+  // place, and one stranger's message kept every later one from being read.
+  it.each([
+    ["a NUL in its subject", { subject: "=?utf-8?B?SGkA?=" }, "ignored", "Hi"],
+    ["a NUL in its Message-ID", { id: "<odd\u0000@shop.example>" }, "ignored", "Hello"],
+    ["a date in the year 0", { date: "0000-01-01T00:00:00Z" }, "failed", ""],
+    ["a Message-ID too long to index", { id: `<${longId()}@shop.example>` }, "failed", ""],
+  ])("EML-1: gets past a stranger's message with %s", async (_what, odd, status, subject) => {
+    const server = new FakeServer();
+    server.messages.set(11n, strangers(odd));
+    server.messages.set(12n, fixture("with-invite.eml"));
+
+    expect(await checkMailboxOnce(db, server.session())).toBe(2);
+
+    expect((await mailbox()).lastUid).toBe(12n);
+    const logged = await db.inboxMessage.findMany({ orderBy: { createdAt: "asc" } });
+    expect(logged).toHaveLength(2);
+    expect(logged[0]).toMatchObject({ status, subject });
+    expect(logged[1]).toMatchObject({ messageId: "<invite-1@example.org>" });
+    expect(await checkMailboxOnce(db, server.session())).toBe(0);
   });
 
   it("EML-4: logs a message over 25 MB as failed without downloading it", async () => {
