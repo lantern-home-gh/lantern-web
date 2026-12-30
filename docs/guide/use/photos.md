@@ -66,7 +66,7 @@ A relative gets a private link they open in any browser, with no login and no ap
 
    The link shows in the list, with how many of their photos are waiting.
 
-When they open the link, they see **Send photos to** your household's name and nothing else. They choose photos, add a note if they like, such as who's in it, and choose **Send**. Each photo can be up to 25 MB, and up to 50 an hour.
+When they open the link, they see **Send photos to** your household's name and nothing else. They choose up to 10 photos at a time, add a note if they like, such as who's in them, and choose **Send**. **Send more** lets them send the next ones. Each photo can be up to 25 MB, and a link takes up to 50 an hour. Videos can't be sent.
 
 To stop a link working, choose **Revoke** beside it, then **Revoke** again. Photos waiting for approval stay until you decide.
 

@@ -126,6 +126,22 @@ describe("an upload link's page", () => {
     expect(await large.json()).toMatchObject({ code: "file_too_large" });
   });
 
+  // The page leaves videos out itself, but a link's address can be sent anything, so the server refuses them too.
+  it.each([
+    ["an MP4", "ftypisom\0\0\u0002\0isomiso2avc1mp41"],
+    ["an iPhone's MOV", "ftypqt  \0\0\0\0qt  "],
+    ["a WebM", "\u001aE\u00df\u00a3 webm"],
+  ])("PHO-8: refuses %s, and keeps nothing of it", async (_, start) => {
+    const before = await getDb().photoUpload.count();
+    const video = new Uint8Array(4096);
+    video.set([0, 0, 0, 32], 0);
+    video.set(Buffer.from(start, "latin1"), start.startsWith("ftyp") ? 4 : 0);
+    const response = await send(video);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "unsupported_file" });
+    expect(await getDb().photoUpload.count()).toBe(before);
+  });
+
   it("PHO-8: stops at the hour's photos for a link", async () => {
     const limiter = new AttemptLimiter(1, 3600);
     const body = () => new Response(new Uint8Array(jpeg)).body;
