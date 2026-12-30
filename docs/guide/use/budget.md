@@ -176,14 +176,19 @@ Your share counts in your budget and theirs counts in theirs, straight away. The
 
 ## Balances and settling up
 
-Open **Budget**, then **Balances**. For each adult you share costs with, you'll see who owes whom, such as **Sam owes you £100.00**, with the splits and repayments behind it.
+Open **Budget**, then **Balances**. For each adult you share costs with, you'll see who owes whom, such as **Sam owes you £100.00**. Under it is each month, with what's owed for that month or **Settled**. Press a month to see the splits and repayments behind it.
 
-When someone pays the other back:
+When someone pays the other back for a month:
 
-1. Press **Settle up**. The amount starts as the whole balance.
-2. Change the amount, day, or note if you need to, then press **Record**.
+1. Press **Settle up** beside the month. The amount starts as everything owed for that month.
+2. Change the amount if they paid only part of it. Under **Day it was paid**, choose the day. It can be in another month, such as December 2 for November.
+3. Add a note if you like, then press **Record**.
 
-The balance goes down by that amount. A repayment counts as neither spending nor income in either budget, so your month's figures don't change. If you recorded one by mistake, press **Take back** beside it.
+The month shows **Settled**, or what's left of it. If you add a split to that month later, it shows what's owed again.
+
+To settle all the months at once, press **Settle everything**. If you record less than the whole amount there, it pays off the oldest months first.
+
+A repayment counts as neither spending nor income in either budget, so your month's figures don't change. If you recorded one by mistake, open its month and press **Take back** beside it. Repayments that weren't for one month are listed under the months, in **Repayments toward the whole balance**.
 
 ## Paid back
 

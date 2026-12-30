@@ -2,10 +2,12 @@
 
 // A balance between two adults is the shares each put on the other's payments, less what was settled (BUD-5): never
 // stored, so no write can leave it wrong. A settlement counts as neither spending nor income in anyone's budget; only
-// the two adults in a balance see it, whatever their budgets' sharing.
+// the two adults in a balance see it, whatever their budgets' sharing. One may be for a month (#2097), which the item
+// carries: what's left of each month is worked out from the items by `balanceByMonth` in @app/shared.
 
 import {
   nowInstant,
+  type Temporal,
   type BudgetBalance,
   type BudgetBalanceItem,
   type BudgetSettlement,
@@ -86,6 +88,7 @@ export async function listBalances(db: Db, principal: Principal): Promise<Budget
       date: toPlainDate(settlement.date),
       label: settlement.note,
       amount: toMe ? -Number(settlement.amount) : Number(settlement.amount),
+      month: settlementMonth(settlement),
     });
   }
   return [...byOther.entries()]
@@ -102,7 +105,7 @@ export async function listBalances(db: Db, principal: Principal): Promise<Budget
  *
  * @param db - The database.
  * @param principal - One of the two adults.
- * @param input - Who paid whom, how much, the day, and a note.
+ * @param input - Who paid whom, how much, the day, a note, and the month it was for, if one.
  * @returns The settlement, and whether this call made it: the same id answers with it as it is, so a replay records it
  *   once.
  * @throws As budgetMember; ValidationFailedError `not_party` when the caller isn't one of the two, `same_member` for
@@ -146,6 +149,7 @@ export async function createSettlement(
         toMemberId: input.toMemberId,
         amount: BigInt(input.amount),
         date: fromPlainDate(input.date),
+        month: input.month === null ? null : fromPlainDate(input.month.toPlainDate({ day: 1 })),
         note: input.note,
       },
     });
@@ -154,7 +158,12 @@ export async function createSettlement(
       action: "budget.settle",
       entity: "budget_settlement",
       entityId: row.id,
-      diff: { fromMemberId: row.fromMemberId, toMemberId: row.toMemberId, amount: input.amount },
+      diff: {
+        fromMemberId: row.fromMemberId,
+        toMemberId: row.toMemberId,
+        amount: input.amount,
+        month: input.month?.toString() ?? null,
+      },
     });
     await publishChange(tx, ["budget_entry"], [row.id]);
     return { settlement: toSettlement(row), created: true };
@@ -207,5 +216,16 @@ function toSettlement(row: SettlementRow): BudgetSettlement {
     amount: Number(row.amount),
     date: toPlainDate(row.date),
     note: row.note,
+    month: settlementMonth(row),
   };
+}
+
+/**
+ * The month a settlement was for.
+ *
+ * @param row - The row, its month kept as the month's first day.
+ * @returns The month, or null for one toward the whole balance.
+ */
+function settlementMonth(row: SettlementRow): Temporal.PlainYearMonth | null {
+  return row.month === null ? null : toPlainDate(row.month).toPlainYearMonth();
 }

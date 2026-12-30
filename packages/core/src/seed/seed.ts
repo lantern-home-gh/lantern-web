@@ -736,6 +736,7 @@ async function writeDemoBudget(tx: Tx, budget: DemoBudget): Promise<void> {
     data: budget.settlements.map((settlement) => ({
       ...settlement,
       date: fromPlainDate(settlement.date),
+      month: fromPlainDate(settlement.month.toPlainDate({ day: 1 })),
     })),
     skipDuplicates: true,
   });

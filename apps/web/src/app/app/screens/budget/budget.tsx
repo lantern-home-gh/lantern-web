@@ -115,23 +115,26 @@ export function BudgetScreen({
             { value: HOUSEHOLD, label: t("household") },
           ]}
         />
-        <PeriodPager
-          label={
-            yearly
-              ? String(year)
-              : month
-                  .toPlainDate({ day: 1 })
-                  .toLocaleString(locale, { month: "long", year: "numeric" })
-          }
-          previousLabel={yearly ? t("previousYear") : t("previousMonth")}
-          nextLabel={yearly ? t("nextYear") : t("nextMonth")}
-          onPrevious={() => {
-            go(yearly ? { year: year - 1 } : { month: month.subtract({ months: 1 }) });
-          }}
-          onNext={() => {
-            go(yearly ? { year: year + 1 } : { month: month.add({ months: 1 }) });
-          }}
-        />
+        {/* Balances shows every month at once, so there's none to page to (#2097). */}
+        {address.page !== "balances" && (
+          <PeriodPager
+            label={
+              yearly
+                ? String(year)
+                : month
+                    .toPlainDate({ day: 1 })
+                    .toLocaleString(locale, { month: "long", year: "numeric" })
+            }
+            previousLabel={yearly ? t("previousYear") : t("previousMonth")}
+            nextLabel={yearly ? t("nextYear") : t("nextMonth")}
+            onPrevious={() => {
+              go(yearly ? { year: year - 1 } : { month: month.subtract({ months: 1 }) });
+            }}
+            onNext={() => {
+              go(yearly ? { year: year + 1 } : { month: month.add({ months: 1 }) });
+            }}
+          />
+        )}
       </div>
       {/* On a phone the five tabs are wider than the screen: they scroll sideways in a strip of their own, to its
           edges, rather than squeezing (#1724). */}
