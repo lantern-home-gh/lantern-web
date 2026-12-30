@@ -91,6 +91,23 @@ export interface AiImportRow {
 }
 
 /**
+ * The file an import was started from, while its `input` still names it.
+ *
+ * SECURITY: only a PDF or photo import has one, and only under its own id. Pasted text can look like a stored file's
+ * name, and import ids aren't secret (they're in lists and change notices), so going by the text's shape alone let an
+ * adult read, or have the worker delete, another adult's private receipt (#2113).
+ *
+ * @param row - The import.
+ * @returns The stored file's name, or null for an import of text or an email, or one whose file has been read.
+ */
+function storedFileOf(row: Pick<AiImportRow, "id" | "inputType" | "input">): string | null {
+  const fromFile = row.inputType === "pdf" || row.inputType === "image";
+  return fromFile && STORED_FILE.test(row.input) && row.input.startsWith(`${row.id}.`)
+    ? row.input
+    : null;
+}
+
+/**
  * An import on the wire.
  *
  * @param row - The row.
@@ -102,7 +119,7 @@ export function toAiImport(row: AiImportRow): AiImport {
   return {
     id: row.id,
     inputType: row.inputType,
-    preview: STORED_FILE.test(row.input) ? "" : row.input.slice(0, PREVIEW),
+    preview: storedFileOf(row) === null ? row.input.slice(0, PREVIEW) : "",
     status: row.status,
     proposals: proposals?.success === true ? proposals.data : null,
     errorCode: (row.errorCode as AiImportError | null) ?? null,
@@ -397,7 +414,7 @@ export async function runAiImport(
   });
   if (claimed === 0) return null;
   const row = await db.aiImport.findUniqueOrThrow({ where: { id: importId } });
-  const stored = STORED_FILE.test(row.input) ? row.input : null;
+  const stored = storedFileOf(row);
   let result:
     { status: "ready"; proposals: object } | { status: "failed"; errorCode: AiImportError };
   // A receipt's spending keeps the file for applying (BUD-8), which moves it onto the transaction.

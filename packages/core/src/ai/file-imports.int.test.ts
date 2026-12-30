@@ -15,7 +15,13 @@ import { ConflictError, ForbiddenError, ValidationFailedError } from "../errors"
 import type { Principal } from "../principal";
 import { purgeDeleted } from "../purge/purge";
 import { IMPORT_FILE_LIMIT } from "./files";
-import { getAiImport, runAiImport, startFileImport, type RunAiImportJob } from "./imports";
+import {
+  getAiImport,
+  runAiImport,
+  startAiImport,
+  startFileImport,
+  type RunAiImportJob,
+} from "./imports";
 
 const db = getDb();
 const NEWSLETTER = readFileSync(new URL("fixtures/newsletter.txt", import.meta.url), "utf8");
@@ -197,4 +203,37 @@ describe("BUD-8: a receipt's file", () => {
     await purgeDeleted(db, { now: Temporal.Now.instant().add({ hours: 48 }), env });
     expect(await readdir(imports)).toEqual([`${started.id}.pdf`]);
   });
+});
+
+describe("pasted text shaped like a stored file's name", () => {
+  // Issue #2113: the worker opened whatever file the pasted text named, so an adult read another adult's private
+  // receipt through their own import, and the file was deleted when no spending was found.
+  it.each(["pdf", "jpg"])(
+    "AI-2: is read as text, leaving another import's .%s where it is",
+    async (extension) => {
+      await db.aiProvider.updateMany({ data: { vision: true } });
+      const theirs = await startFileImport(
+        db,
+        adult,
+        upload(extension === "pdf" ? PDF : JPEG),
+        startDeps(),
+      );
+      const name = `${theirs.id}.${extension}`;
+      const pasted = await startAiImport(db, adult, name, startDeps());
+      expect(pasted.preview).toBe(name);
+
+      const outcome = await runAiImport(db, pasted.id, {
+        fetch: fakeFetch,
+        env,
+        readPdf: () => Promise.reject(new Error("The other import's file was opened.")),
+      });
+
+      expect(outcome).toBe("ready");
+      // The model was asked about the pasted words alone, with no picture.
+      const [request] = sent;
+      expect(JSON.stringify(request?.messages)).toContain(name);
+      expect(JSON.stringify(request?.messages)).not.toContain("image_url");
+      expect(await readdir(path.join(env.APP_DATA_DIR ?? "", "imports"))).toEqual([name]);
+    },
+  );
 });
