@@ -105,6 +105,25 @@ describe("carrying out an approval", () => {
     expect(await runUploadApproval(getDb(), id, { heicThread: NO_THREAD })).toBe("skipped");
   });
 
+  it("PHO-8: a photo its link approved is carried out the same way, with no one deciding", async () => {
+    const link = await createUploadLink(getDb(), seed.adult, {
+      name: "Nana",
+      expiresInDays: null,
+      autoApprove: true,
+    });
+    const { id } = await receiveUpload(
+      getDb(),
+      link.token,
+      new Response(new Uint8Array(jpeg)).body,
+      "At the lake",
+    );
+    expect(await runUploadApproval(getDb(), id, { heicThread: NO_THREAD })).toBe("approved");
+    const done = await getDb().photoUpload.findUniqueOrThrow({ where: { id } });
+    const photo = await getDb().photo.findUniqueOrThrow({ where: { id: done.photoId ?? "" } });
+    expect(photo).toMatchObject({ source: "upload", status: "ready", caption: "At the lake" });
+    expect(await queue()).toEqual([]);
+  });
+
   // A file can start like a JPEG and still not be one; the worker finds out, and the adult sees why.
   it("PHO-8: a photo the worker can't read goes back to the queue with its reason", async () => {
     const broken = new Uint8Array(4096);

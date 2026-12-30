@@ -1,11 +1,12 @@
-// photo-writes.ts: the writes the Photos screen makes: hiding a photo, and deciding a relative's upload. Online only: a
-// hidden photo leaves every screen and its files are deleted, and an upload's decision is the server's to carry out.
+// photo-writes.ts: the writes the Photos screen makes: hiding a photo, deciding a relative's upload, and the upload links.
+// Online only: a hidden photo's files are deleted, and an upload's decision is the server's to carry out.
 "use client";
 
 import {
   apiFetch,
   createdUploadLinkSchema,
   photoSchema,
+  uploadLinkSchema,
   type CreateUploadLinkRequest,
   type PhotoPatch,
 } from "@app/shared";
@@ -47,13 +48,29 @@ export function useDecideUpload() {
 /**
  * Makes an upload link for a relative (`POST /upload-links`); its answer carries the token, shown this once.
  *
- * @returns The mutation; its input is who it's for and how long it lasts.
+ * @returns The mutation; its input is who it's for, how long it lasts, and whether its photos are approved as they arrive.
  */
 export function useCreateUploadLink() {
   return useApiMutation(
     (input: CreateUploadLinkRequest, headers) =>
       apiFetch(createdUploadLinkSchema, "/upload-links", { method: "POST", body: input, headers }),
     ["upload"],
+  );
+}
+
+/**
+ * Changes whether an upload link's photos are approved as they arrive (`PATCH /upload-links/:id`), from now on. One
+ * link's changes run in order, so on and straight off again ends as off.
+ *
+ * @param id - The link.
+ * @returns The mutation; its input is the new state.
+ */
+export function useUpdateUploadLink(id: string) {
+  return useApiMutation(
+    (input: { autoApprove: boolean }, headers) =>
+      apiFetch(uploadLinkSchema, `/upload-links/${id}`, { method: "PATCH", body: input, headers }),
+    ["upload"],
+    { serial: `upload-link/${id}` },
   );
 }
 

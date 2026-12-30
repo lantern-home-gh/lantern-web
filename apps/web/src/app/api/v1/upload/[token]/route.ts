@@ -1,5 +1,5 @@
 // route.ts: GET and POST /api/v1/upload/:token: an upload link's public page, for relatives without a login: the
-// household's name, and a photo sent to wait for an adult's approval.
+// household's name, and a photo sent to wait for an adult's approval, or approved as it arrives where the link says so.
 
 import { getDb, receiveUpload, uploadPage } from "@app/core";
 import { UPLOAD_NOTE_HEADER } from "@app/shared";
@@ -26,7 +26,7 @@ function noteOf(request: Request): string | null {
   }
 }
 
-/** The household's name, for the page (200). Public; 404 for a token that opens no live link. */
+/** The household's name, and whether photos wait for approval, for the page (200). Public; 404 for a token that opens no live link. */
 export const GET = defineRoute<undefined, undefined, { token: string }>({
   method: "GET",
   plan: "photos",

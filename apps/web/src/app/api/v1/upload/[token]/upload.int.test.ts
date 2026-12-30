@@ -2,18 +2,21 @@
 // relative's photo kept to wait for an adult, with its note.
 
 // Public, so each guard is tried: an unknown or revoked link, a file that isn't a photo, one too large, and the hour's
-// limit.
+// limit. A link that approves its photos queues each as it arrives, and falls back to waiting when it can't.
 
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  APPROVE_UPLOAD_QUEUE,
   AttemptLimiter,
   createUploadLink,
   getDb,
   listUploadLinks,
   receiveUpload,
   revokeUploadLink,
+  updateUploadLink,
   uploadFilePath,
 } from "@app/core";
 import { UPLOAD_NOTE_HEADER, uploadPageSchema, uploadReceivedSchema } from "@app/shared";
@@ -71,6 +74,21 @@ const send = (body: Uint8Array, note?: string, link = token) =>
     { params: Promise.resolve({ token: link }) },
   );
 
+/**
+ * A photo as a request's body.
+ *
+ * @returns The stream.
+ */
+const photo = () => new Response(new Uint8Array(jpeg)).body;
+
+/**
+ * An upload's row.
+ *
+ * @param id - The upload.
+ * @returns It.
+ */
+const rowOf = (id: string) => getDb().photoUpload.findUniqueOrThrow({ where: { id } });
+
 describe("an upload link's page", () => {
   it("PHO-8: shows the household's name for a live link, and nothing for another", async () => {
     const page = await call(GET, "GET", `/api/v1/upload/${token}`, { params: { token } });
@@ -123,5 +141,102 @@ describe("an upload link's page", () => {
     expect((await send(new Uint8Array(jpeg))).status).toBe(404);
     const page = await call(GET, "GET", `/api/v1/upload/${token}`, { params: { token } });
     expect(page.status).toBe(404);
+  });
+});
+
+describe("a link that approves its photos", () => {
+  // Inserted without the new column, as every link made before it was: its address still opens, its photos still wait, and
+  // the switch works on it.
+  it("PHO-8: a link made before the switch keeps working, and can be switched on", async () => {
+    const old = "a-link-made-before-automatic-approval-came";
+    const hash = createHash("sha256").update(old).digest("hex");
+    const [row] = await getDb().$queryRaw<{ id: string }[]>`
+      INSERT INTO upload_link (id, name, token_hash)
+      VALUES (gen_random_uuid(), 'Great-aunt Rosa', ${hash}) RETURNING id`;
+    const id = row?.id ?? "";
+    const page = async () =>
+      uploadPageSchema.parse(
+        await (await call(GET, "GET", `/api/v1/upload/${old}`, { params: { token: old } })).json(),
+      );
+    expect((await page()).autoApprove).toBe(false);
+    const first = await send(new Uint8Array(jpeg), undefined, old);
+    expect(first.status).toBe(201);
+    const { id: waiting } = uploadReceivedSchema.parse(await first.json());
+    expect((await rowOf(waiting)).decidedAt).toBeNull();
+
+    await updateUploadLink(getDb(), seed.adult, id, { autoApprove: true });
+    expect((await page()).autoApprove).toBe(true);
+    const second = await send(new Uint8Array(jpeg), undefined, old);
+    expect(second.status).toBe(201);
+    const { id: approved } = uploadReceivedSchema.parse(await second.json());
+    expect((await rowOf(approved)).decidedAt).not.toBeNull();
+    // The one already waiting was sent to be looked at first, so it still is.
+    expect(await rowOf(waiting)).toMatchObject({ status: "waiting", decidedAt: null });
+  });
+
+  it("PHO-8: queues each photo for the worker once, approved by no one in particular", async () => {
+    const made = await createUploadLink(getDb(), seed.adult, {
+      name: "Nana",
+      expiresInDays: null,
+      autoApprove: true,
+    });
+    const sent = vi.fn(() => Promise.resolve());
+    const { id } = await receiveUpload(getDb(), made.token, photo(), "At the lake", { send: sent });
+    expect(sent.mock.calls).toEqual([[APPROVE_UPLOAD_QUEUE, { uploadId: id }]]);
+    const row = await rowOf(id);
+    expect(row).toMatchObject({ status: "waiting", decidedById: null, errorCode: null });
+    expect(row.decidedAt).not.toBeNull();
+    expect(
+      await getDb().auditLog.findFirstOrThrow({
+        where: { action: "upload.approve", entityId: id },
+      }),
+    ).toMatchObject({ actor: "system", memberId: null, diff: { linkId: made.link.id } });
+  });
+
+  // The relative's photo did arrive, so they aren't told it failed; an adult finds it waiting, with a reason.
+  it("PHO-8: a photo whose approval can't be queued waits for an adult", async () => {
+    const made = await createUploadLink(getDb(), seed.adult, {
+      name: "Nonno",
+      expiresInDays: null,
+      autoApprove: true,
+    });
+    const { id } = await receiveUpload(getDb(), made.token, photo(), null, {
+      send: () => Promise.reject(new Error("queue down")),
+    });
+    expect(await rowOf(id)).toMatchObject({
+      status: "waiting",
+      decidedAt: null,
+      errorCode: "internal",
+    });
+  });
+
+  // A photo takes a while to arrive on a slow phone, and the adult's latest word is the one that counts.
+  it.each([
+    [
+      "switched off",
+      (id: string) => updateUploadLink(getDb(), seed.adult, id, { autoApprove: false }),
+    ],
+    ["revoked", (id: string) => revokeUploadLink(getDb(), seed.adult, id)],
+  ])("PHO-8: a photo arriving as its link is %s waits for an adult", async (_, change) => {
+    const made = await createUploadLink(getDb(), seed.adult, {
+      name: "Cousin Leo",
+      expiresInDays: null,
+      autoApprove: true,
+    });
+    const sent = vi.fn(() => Promise.resolve());
+    const slow = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          await change(made.link.id);
+          controller.enqueue(new Uint8Array(jpeg));
+          controller.close();
+        },
+      },
+      // Nothing is read ahead, so the change lands once the upload has begun.
+      { highWaterMark: 0 },
+    );
+    const { id } = await receiveUpload(getDb(), made.token, slow, null, { send: sent });
+    expect(sent).not.toHaveBeenCalled();
+    expect(await rowOf(id)).toMatchObject({ status: "waiting", decidedAt: null });
   });
 });

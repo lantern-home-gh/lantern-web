@@ -5,7 +5,7 @@ sidebar:
   order: 11
 ---
 
-Lantern shows the family's photos on Home, in **Photos**, and on the wall display when nobody's using it. The photos come from Immich, a photo library you run yourself, like Lantern. Relatives without a login can also send photos through a private link, and nothing shows until an adult approves it.
+Lantern shows the family's photos on Home, in **Photos**, and on the wall display when nobody's using it. The photos come from Immich, a photo library you run yourself, like Lantern. Relatives without a login can also send photos through a private link. Nothing they send shows until an adult approves it, unless you turn on automatic approval for their link.
 
 **What you need first:**
 - to show photos: an Immich server, and you signed in to Lantern as an admin ([Immich's website](https://immich.app) explains how to set one up);
@@ -56,22 +56,36 @@ A relative gets a private link they open in any browser, with no login and no ap
 
 2. Type who it's for into **Who it's for**, such as "Grandma".
 3. Under **Lasts**, choose how long the link works: **Until revoked**, or 7, 30, or 90 days.
-4. Choose **Make link**.
+4. To have their photos show without anyone checking them first, turn on **Approve photos automatically**. Leave it off to approve each photo yourself.
+5. Choose **Make link**.
 
    You see **Link for** and their name, with the link and its QR code.
 
-5. Choose **Copy link** and send it to them, or let them scan the QR code. Lantern shows each link only once.
-6. Choose **Done**.
+6. Choose **Copy link** and send it to them, or let them scan the QR code. Lantern shows each link only once.
+7. Choose **Done**.
 
    The link shows in the list, with how many of their photos are waiting.
 
 When they open the link, they see **Send photos to** your household's name and nothing else. They choose photos, add a note if they like, such as who's in it, and choose **Send**. Each photo can be up to 25 MB, and up to 50 an hour.
 
-To stop a link working, choose **Revoke** beside it, then **Revoke** again. Photos already sent still wait for you.
+To stop a link working, choose **Revoke** beside it, then **Revoke** again. Photos waiting for approval stay until you decide.
+
+### Approve a link's photos automatically
+
+You can turn this on or off for any link, including one you sent long ago. The link itself doesn't change, so there's nothing to send again.
+
+1. In **Photos**, choose **Upload links**.
+2. Beside the link, turn on **Approve automatically**.
+
+   Photos sent through it from now on are added without waiting for you, with the sender's note as the caption.
+
+Photos that were already waiting stay under **Sent by family** until you decide.
+
+Anyone who has the link can send photos, and with this on they can show on the wall display before anyone has looked at them. Turn it on only for someone you trust with the link. If a photo shouldn't be there, [hide it for good](#look-at-the-photos), and turn off **Approve automatically** or revoke the link.
 
 ## Approve what they send
 
-Sent photos wait under **Sent by family**, above the photos in **Photos**, for adults and admins.
+Sent photos wait under **Sent by family**, above the photos in **Photos**, for adults and admins. Photos from a link with **Approve automatically** on skip this, unless Lantern couldn't add one. That one waits here with the reason.
 
 1. Look at each photo, with who sent it and their note.
 2. Choose **Approve** to add it, with their note as its caption.

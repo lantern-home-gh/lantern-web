@@ -46,8 +46,8 @@ function reasonOf(error: unknown): Failure["reason"] {
 /**
  * The form.
  *
- * Network calls: `GET /api/v1/upload/<token>` for the household's name, then one `POST` per photo, each waiting for an
- * adult's approval.
+ * Network calls: `GET /api/v1/upload/<token>` for the household's name and whether photos wait for approval, which its
+ * words say, then one `POST` per photo.
  *
  * @param props - The link's token.
  * @param props.token - From the page's address.
@@ -62,7 +62,7 @@ export function UploadForm({ token }: { readonly token: string }) {
     | { readonly kind: "loading" }
     | { readonly kind: "gone" }
     | { readonly kind: "unavailable" }
-    | { readonly household: string; readonly kind: "open" }
+    | { readonly household: string; readonly autoApprove: boolean; readonly kind: "open" }
   >({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -70,8 +70,8 @@ export function UploadForm({ token }: { readonly token: string }) {
     apiFetch(uploadPageSchema, `/upload/${encodeURIComponent(token)}`, {
       signal: controller.signal,
     }).then(
-      ({ household }) => {
-        setPage({ kind: "open", household });
+      ({ household, autoApprove }) => {
+        setPage({ kind: "open", household, autoApprove });
       },
       (error: unknown) => {
         if (!controller.signal.aborted) setPage({ kind: loadFailure(error) });
@@ -144,13 +144,13 @@ export function UploadForm({ token }: { readonly token: string }) {
       </section>
     );
   }
-  const { household } = page;
+  const { household, autoApprove } = page;
   if (stage.kind === "sent") {
     return (
       <section className={card}>
         <h1 className="text-title">{t("thanks")}</h1>
         <p role="status" className="text-body">
-          {t("sent", { count: stage.sent, household })}
+          {t(autoApprove ? "sentApproved" : "sent", { count: stage.sent, household })}
         </p>
         {stage.failed.length > 0 && (
           <ul role="alert" className="flex flex-col gap-1 text-body text-member-coral-ink">
@@ -180,7 +180,7 @@ export function UploadForm({ token }: { readonly token: string }) {
       }}
     >
       <h1 className="text-title">{t("title", { household })}</h1>
-      <p className="text-body text-text-muted">{t("intro")}</p>
+      <p className="text-body text-text-muted">{t(autoApprove ? "introApproved" : "intro")}</p>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={filesId} className="text-sm font-medium">
           {t("photos")}

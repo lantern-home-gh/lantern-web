@@ -129,6 +129,55 @@ export async function declineUpload(
   await removeUploadFile(file);
 }
 
+/** Sends an approval's job to the worker; `sendJob` outside tests. */
+export type SendApproval = (queue: string, data: ApproveUploadJob) => Promise<unknown>;
+
+/**
+ * Takes an approval back, so the upload waits for an adult again.
+ *
+ * Side effects: clears who decided and when, and sets the reason; publishes an `upload` notice.
+ *
+ * @param db - The database client.
+ * @param uploadId - The upload.
+ * @param errorCode - Why, for the adult to see, or null when they're told another way.
+ */
+async function takeBack(db: Db, uploadId: string, errorCode: string | null): Promise<void> {
+  await db.$transaction(async (tx) => {
+    await tx.photoUpload.update({
+      where: { id: uploadId },
+      data: { errorCode, decidedAt: null, decidedById: null },
+    });
+    await publishChange(tx, ["upload"], [uploadId]);
+  });
+}
+
+/**
+ * Queues the worker to carry out an approval already noted on the upload. If no job can be sent, nothing would ever
+ * carry the decision out, so it's taken back: kept, it left the upload approving for good, since approving again returns
+ * early and declining needs no decision (#1370).
+ *
+ * Side effects: an `approve-upload` job; or, when it can't be sent, as {@link takeBack}.
+ *
+ * @param db - The database client.
+ * @param uploadId - The upload, its decision committed.
+ * @param errorCode - The reason to leave on the upload if its job can't be sent, or null for none.
+ * @param send - Sends the job.
+ * @throws The queue's error, once the decision is taken back.
+ */
+export async function queueApproval(
+  db: Db,
+  uploadId: string,
+  errorCode: string | null,
+  send: SendApproval = sendJob,
+): Promise<void> {
+  try {
+    await send(APPROVE_UPLOAD_QUEUE, { uploadId });
+  } catch (error) {
+    await takeBack(db, uploadId, errorCode);
+    throw error;
+  }
+}
+
 /**
  * Approves a waiting upload: notes the decision and queues the worker to carry it out, repeatably while it waits.
  *
@@ -149,7 +198,7 @@ export async function approveUpload(
   principal: Principal,
   id: string,
   deps: {
-    readonly send?: (queue: string, data: ApproveUploadJob) => Promise<unknown>;
+    readonly send?: SendApproval;
     readonly now?: Temporal.Instant;
   } = {},
 ): Promise<void> {
@@ -176,21 +225,8 @@ export async function approveUpload(
     await publishChange(tx, ["upload"], [id]);
     return true;
   });
-  if (!queued) return;
-  try {
-    await (deps.send ?? sendJob)(APPROVE_UPLOAD_QUEUE, { uploadId: id });
-  } catch (error) {
-    // No job will carry the decision out, so it's taken back: kept, it left the upload approving for good, since
-    // approving again returns early and declining needs no decision (#1370).
-    await db.$transaction(async (tx) => {
-      await tx.photoUpload.update({
-        where: { id },
-        data: { decidedAt: null, decidedById: null },
-      });
-      await publishChange(tx, ["upload"], [id]);
-    });
-    throw error;
-  }
+  // No reason is left on it: the adult is there to see the request fail.
+  if (queued) await queueApproval(db, id, null, deps.send);
 }
 
 /**
@@ -229,13 +265,7 @@ export async function runUploadApproval(
   const upload = await db.photoUpload.findUnique({ where: { id: uploadId } });
   if (upload?.status !== "waiting" || upload.decidedAt === null) return "skipped";
   const fail = async (code: string): Promise<string> => {
-    await db.$transaction(async (tx) => {
-      await tx.photoUpload.update({
-        where: { id: uploadId },
-        data: { errorCode: code, decidedAt: null, decidedById: null },
-      });
-      await publishChange(tx, ["upload"], [uploadId]);
-    });
+    await takeBack(db, uploadId, code);
     return code;
   };
   // Any other failure (a full disk, the database, a decrypt) puts it back in the queue too, then goes on to the worker's

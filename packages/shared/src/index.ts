@@ -34,6 +34,7 @@ export {
   UPLOAD_NOTE_HEADER,
   createUploadLinkRequestSchema,
   createdUploadLinkSchema,
+  uploadLinkPatchSchema,
   uploadLinkSchema,
   uploadLinksResponseSchema,
   uploadPageSchema,
@@ -43,6 +44,7 @@ export {
   type CreateUploadLinkRequest,
   type CreatedUploadLink,
   type UploadLink,
+  type UploadLinkPatch,
   type UploadPage,
   type WaitingUpload,
 } from "./api/uploads";
