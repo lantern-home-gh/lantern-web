@@ -1,18 +1,19 @@
 // upload-links.tsx: Photos → Upload links, for adults and admins: make a private link for a relative, copy it or show its
-// QR code once, see the live links with what waits from each, and revoke one.
+// QR code once, see the live links with what waits from each, choose whether one approves its photos, and revoke one.
 
 // Online only. The link's address is this server's, inside the mobile app too, where the page's own origin is the app's.
 "use client";
 
 import { nowInstant, type UploadLink } from "@app/shared";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { DialogPresence } from "@/components/dialog-presence";
 import { QrCode } from "@/components/qr-code";
 import { SelectField } from "@/components/select-field";
 import { LIST_CARD } from "@/components/settings-section";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { copyText } from "@/lib/clipboard";
 import { lanternHost } from "@/lib/host";
 import { useUploadLinks } from "@/lib/queries";
@@ -21,7 +22,7 @@ import { PlanOff } from "../plan-off";
 import { appPath } from "../../router";
 import { ConfirmDialog, FormDialog } from "../family/dialogs";
 import { ScreenTitle } from "../screen-title";
-import { useCreateUploadLink, useRevokeUploadLink } from "./photo-writes";
+import { useCreateUploadLink, useRevokeUploadLink, useUpdateUploadLink } from "./photo-writes";
 
 /** How long a new link lasts, in days; "never" lasts until revoked. */
 const EXPIRIES = ["never", "7", "30", "90"] as const;
@@ -48,18 +49,21 @@ export function UploadLinksScreen() {
 /**
  * The page.
  *
- * Side effects: Make link sends `POST /upload-links`; Revoke, after a confirmation, `DELETE /upload-links/:id`.
+ * Side effects: Make link sends `POST /upload-links`; a link's switch `PATCH /upload-links/:id`; Revoke, after a
+ * confirmation, `DELETE /upload-links/:id`.
  *
  * @returns The page.
  */
 function UploadLinksPage() {
   const t = useTranslations("app.photos.links");
+  const autoApproveId = useId();
   const locale = useLocale();
   const links = useUploadLinks(true);
   const create = useCreateUploadLink();
   const revoke = useRevokeUploadLink();
   const [name, setName] = useState("");
   const [expiry, setExpiry] = useState<(typeof EXPIRIES)[number]>("never");
+  const [autoApprove, setAutoApprove] = useState(false);
   const [made, setMade] = useState<{ readonly name: string; readonly url: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [revoking, setRevoking] = useState<UploadLink | null>(null);
@@ -72,10 +76,13 @@ function UploadLinksPage() {
       const { link, token } = await create.mutateAsync({
         name: name.trim(),
         expiresInDays: expiry === "never" ? null : Number(expiry),
+        autoApprove,
       });
       setMade({ name: link.name, url: linkUrl(token) });
       setCopied(false);
       setName("");
+      // Off again for the next link: it's a choice about one person, never one left on from the last.
+      setAutoApprove(false);
     } catch {
       setFailed(true);
     }
@@ -136,6 +143,23 @@ function UploadLinksPage() {
             }))}
           />
         </div>
+        <div className="flex w-full items-start gap-3">
+          <Switch
+            id={autoApproveId}
+            aria-describedby={`${autoApproveId}-hint`}
+            className="mt-0.5"
+            checked={autoApprove}
+            onCheckedChange={setAutoApprove}
+          />
+          <div className="flex min-w-0 flex-col">
+            <label htmlFor={autoApproveId} className="text-sm font-medium">
+              {t("autoApprove")}
+            </label>
+            <span id={`${autoApproveId}-hint`} className="text-caption text-text-muted">
+              {t("autoApproveHint")}
+            </span>
+          </div>
+        </div>
         <Button type="submit" pending={create.isPending} disabled={name.trim() === ""}>
           {create.isPending ? t("making") : t("make")}
         </Button>
@@ -150,19 +174,23 @@ function UploadLinksPage() {
         <ul className={LIST_CARD} aria-label={t("title")}>
           {(links.data ?? []).map((link) => (
             <li key={link.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              <div className="flex min-w-0 flex-1 flex-col">
+              {/* At least this wide, so on a phone the switch and Revoke go to a line of their own. */}
+              <div className="flex min-w-48 flex-1 flex-col">
                 <span className="truncate text-sm font-semibold">{link.name}</span>
                 <span className="text-caption text-text-muted">{describe(link)}</span>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setRevoking(link);
-                }}
-              >
-                {t("revoke")}
-              </Button>
+              <div className="flex grow items-center justify-between gap-4 sm:grow-0">
+                <AutoApproveSwitch link={link} onFailed={setFailed} />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setRevoking(link);
+                  }}
+                >
+                  {t("revoke")}
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
@@ -215,5 +243,49 @@ function UploadLinksPage() {
         }}
       />
     </section>
+  );
+}
+
+/**
+ * One link's switch for approving its photos as they arrive, saved as it changes. It shows the state being saved until
+ * the list has it, and goes back if the server refuses.
+ *
+ * Side effects: `PATCH /upload-links/:id`.
+ *
+ * @param props - The link, and what to do on a failure.
+ * @param props.link - The link.
+ * @param props.onFailed - Told true when a change didn't go through, and false as another is sent.
+ * @returns The switch and its words.
+ */
+function AutoApproveSwitch({
+  link,
+  onFailed,
+}: {
+  readonly link: UploadLink;
+  readonly onFailed: (failed: boolean) => void;
+}) {
+  const t = useTranslations("app.photos.links");
+  const id = useId();
+  const update = useUpdateUploadLink(link.id);
+  return (
+    <span className="flex items-center gap-2 text-caption text-text-muted">
+      <Switch
+        id={id}
+        aria-label={t("autoApproveFor", { name: link.name })}
+        checked={update.isPending ? update.variables.autoApprove : link.autoApprove === true}
+        onCheckedChange={(next) => {
+          onFailed(false);
+          update.mutate(
+            { autoApprove: next },
+            {
+              onError: () => {
+                onFailed(true);
+              },
+            },
+          );
+        }}
+      />
+      <label htmlFor={id}>{t("autoApproveShort")}</label>
+    </span>
   );
 }

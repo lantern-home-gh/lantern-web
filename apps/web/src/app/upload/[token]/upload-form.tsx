@@ -1,4 +1,4 @@
-// upload-form.tsx: the upload page's form: the household's name, photos chosen (several at once), a note, and each
+// upload-form.tsx: the upload page's form: the household's name, photos chosen (up to ten at once), a note, and each
 // photo sent in turn with its progress, then a thank-you; or a plain line when the link no longer works.
 "use client";
 
@@ -14,6 +14,7 @@ import { useEffect, useId, useState } from "react";
 import { Bone, LoadingSkeleton } from "@/components/loading-skeletons";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { choosePhotos, NOTHING_CHOSEN, PHOTOS_AT_A_TIME } from "./choose-photos";
 import { loadFailure } from "./load-failure";
 
 /** Where a sending stands: choosing, sending one of so many, or finished with what failed. */
@@ -46,8 +47,8 @@ function reasonOf(error: unknown): Failure["reason"] {
 /**
  * The form.
  *
- * Network calls: `GET /api/v1/upload/<token>` for the household's name, then one `POST` per photo, each waiting for an
- * adult's approval.
+ * Network calls: `GET /api/v1/upload/<token>` for the household's name and whether photos wait for approval, which its
+ * words say, then one `POST` per photo.
  *
  * @param props - The link's token.
  * @param props.token - From the page's address.
@@ -62,7 +63,7 @@ export function UploadForm({ token }: { readonly token: string }) {
     | { readonly kind: "loading" }
     | { readonly kind: "gone" }
     | { readonly kind: "unavailable" }
-    | { readonly household: string; readonly kind: "open" }
+    | { readonly household: string; readonly autoApprove: boolean; readonly kind: "open" }
   >({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -70,8 +71,8 @@ export function UploadForm({ token }: { readonly token: string }) {
     apiFetch(uploadPageSchema, `/upload/${encodeURIComponent(token)}`, {
       signal: controller.signal,
     }).then(
-      ({ household }) => {
-        setPage({ kind: "open", household });
+      ({ household, autoApprove }) => {
+        setPage({ kind: "open", household, autoApprove });
       },
       (error: unknown) => {
         if (!controller.signal.aborted) setPage({ kind: loadFailure(error) });
@@ -81,15 +82,16 @@ export function UploadForm({ token }: { readonly token: string }) {
       controller.abort();
     };
   }, [token, attempt]);
-  const [files, setFiles] = useState<File[]>([]);
+  const [chosen, setChosen] = useState(NOTHING_CHOSEN);
+  const { photos, leftOut, tooMany } = chosen;
   const [note, setNote] = useState("");
   const [stage, setStage] = useState<Stage>({ kind: "choosing" });
 
   const send = async () => {
     const failed: Failure[] = [];
     // One at a time: a family's phone on a slow connection, and the link's hourly limit, both prefer it.
-    for (const [index, file] of files.entries()) {
-      setStage({ kind: "sending", at: index + 1, of: files.length });
+    for (const [index, file] of photos.entries()) {
+      setStage({ kind: "sending", at: index + 1, of: photos.length });
       try {
         await apiFetch(uploadReceivedSchema, `/upload/${encodeURIComponent(token)}`, {
           method: "POST",
@@ -101,8 +103,8 @@ export function UploadForm({ token }: { readonly token: string }) {
         failed.push({ name: file.name, reason: reasonOf(error) });
       }
     }
-    setStage({ kind: "sent", sent: files.length - failed.length, failed });
-    setFiles([]);
+    setStage({ kind: "sent", sent: photos.length - failed.length, failed });
+    setChosen(NOTHING_CHOSEN);
     setNote("");
   };
 
@@ -144,13 +146,13 @@ export function UploadForm({ token }: { readonly token: string }) {
       </section>
     );
   }
-  const { household } = page;
+  const { household, autoApprove } = page;
   if (stage.kind === "sent") {
     return (
       <section className={card}>
         <h1 className="text-title">{t("thanks")}</h1>
         <p role="status" className="text-body">
-          {t("sent", { count: stage.sent, household })}
+          {t(autoApprove ? "sentApproved" : "sent", { count: stage.sent, household })}
         </p>
         {stage.failed.length > 0 && (
           <ul role="alert" className="flex flex-col gap-1 text-body text-member-coral-ink">
@@ -171,16 +173,17 @@ export function UploadForm({ token }: { readonly token: string }) {
     );
   }
   const sending = stage.kind === "sending";
+  const ready = photos.length > 0 && !tooMany;
   return (
     <form
       className={card}
       onSubmit={(event) => {
         event.preventDefault();
-        if (files.length > 0 && !sending) void send();
+        if (ready && !sending) void send();
       }}
     >
       <h1 className="text-title">{t("title", { household })}</h1>
-      <p className="text-body text-text-muted">{t("intro")}</p>
+      <p className="text-body text-text-muted">{t(autoApprove ? "introApproved" : "intro")}</p>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={filesId} className="text-sm font-medium">
           {t("photos")}
@@ -191,15 +194,28 @@ export function UploadForm({ token }: { readonly token: string }) {
           accept="image/*"
           multiple
           disabled={sending}
+          aria-invalid={tooMany ? true : undefined}
+          aria-describedby={tooMany ? `${filesId}-limit ${filesId}-problem` : `${filesId}-limit`}
           className="text-body"
           onChange={(event) => {
-            setFiles([...(event.target.files ?? [])]);
+            setChosen(choosePhotos(event.target.files ?? []));
           }}
         />
-        {files.length > 0 && (
-          <span className="text-caption text-text-muted">
-            {t("chosen", { count: files.length })}
-          </span>
+        <p id={`${filesId}-limit`} className="text-caption text-text-muted">
+          {t("limit", { max: PHOTOS_AT_A_TIME })}
+        </p>
+        {ready && (
+          <p className="text-caption text-text-muted">{t("chosen", { count: photos.length })}</p>
+        )}
+        {leftOut > 0 && (
+          <p role="alert" className="text-caption text-member-coral-ink">
+            {t("leftOut", { count: leftOut })}
+          </p>
+        )}
+        {tooMany && (
+          <p id={`${filesId}-problem`} role="alert" className="text-caption text-member-coral-ink">
+            {t("chosenTooMany", { count: photos.length, max: PHOTOS_AT_A_TIME })}
+          </p>
         )}
       </div>
       <div className="flex flex-col gap-1.5">
@@ -217,7 +233,7 @@ export function UploadForm({ token }: { readonly token: string }) {
           }}
         />
       </div>
-      <Button type="submit" className="self-start" pending={sending} disabled={files.length === 0}>
+      <Button type="submit" className="self-start" pending={sending} disabled={!ready}>
         {sending ? t("sending", { at: stage.at, of: stage.of }) : t("send")}
       </Button>
       {sending && (

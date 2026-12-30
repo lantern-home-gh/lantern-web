@@ -8,7 +8,7 @@
 import * as z from "zod";
 
 /** The API this build speaks. Raise `minor` with each addition an app may use; `major` means a new /api/vN. */
-export const API_VERSION = { major: 1, minor: 22 } as const;
+export const API_VERSION = { major: 1, minor: 23 } as const;
 
 /** Response of GET /version. */
 export const versionResponseSchema = z.object({

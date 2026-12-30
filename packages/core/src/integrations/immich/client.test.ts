@@ -234,6 +234,15 @@ describe("the Immich client", () => {
     );
   });
 
+  it("PHO-1: answers a 404 for the version or the album list as an address that isn't Immich's (#2100)", async () => {
+    // A mistyped name that wildcard DNS sends to a proxy: every path is its 404, and nothing there is Immich.
+    const proxy = createImmichClient(CONNECTION, {
+      fetch: () => Promise.resolve(new Response("404 page not found", { status: 404 })),
+    });
+    expect(await codeOf(proxy.version())).toBe("immich_bad_response");
+    expect(await codeOf(proxy.albums())).toBe("immich_bad_response");
+  });
+
   it("answers a missing record as not found, and garbage, a body over its limit, or another 400 as a bad response", async () => {
     const answering = (response: () => Response) =>
       createImmichClient(CONNECTION, { fetch: () => Promise.resolve(response()) });

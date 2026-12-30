@@ -1,13 +1,18 @@
-// upload-links.int.test.ts: GET, POST, and DELETE /api/v1/upload-links: adults and admins make a link and see its
-// token once, list the live ones, and revoke one.
+// upload-links.int.test.ts: GET, POST, PATCH, and DELETE /api/v1/upload-links: adults and admins make a link and see its
+// token once, list the live ones, switch one's automatic approval, and revoke one.
 
 // Children and relatives can't; a revoked or expired link opens nothing (PHO-8).
 
 import { getDb, liveUploadLink } from "@app/core";
-import { Temporal, createdUploadLinkSchema, uploadLinksResponseSchema } from "@app/shared";
+import {
+  Temporal,
+  createdUploadLinkSchema,
+  uploadLinkSchema,
+  uploadLinksResponseSchema,
+} from "@app/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { call, seedHousehold, type Seed } from "../members/test-support";
-import { DELETE } from "./[id]/route";
+import { DELETE, PATCH } from "./[id]/route";
 import { GET, POST } from "./route";
 
 vi.mock("@/server/principal", () => import("../members/test-support"));
@@ -38,7 +43,11 @@ describe("upload links", () => {
     expect(made.status).toBe(201);
     const { link, token } = createdUploadLinkSchema.parse(await made.json());
     expect(link).toMatchObject({ name: "Grandma", expiresAt: null, waiting: 0 });
-    expect(await liveUploadLink(getDb(), token)).toEqual({ id: link.id, name: "Grandma" });
+    expect(await liveUploadLink(getDb(), token)).toEqual({
+      id: link.id,
+      name: "Grandma",
+      autoApprove: false,
+    });
     // Kept as its hash: the token itself is nowhere in the database's row.
     const row = await getDb().uploadLink.findUniqueOrThrow({ where: { id: link.id } });
     expect(row.tokenHash).not.toContain(token);
@@ -79,6 +88,50 @@ describe("upload links", () => {
     );
     expect(listed.map((one) => one.id)).not.toContain(link.id);
     expect((await revoke()).status).toBe(404);
+  });
+
+  // An app from before the switch makes a link without it, and that link's photos wait as they always did.
+  it("PHO-8: a link approves its photos only once an adult switches it on, and its address stays", async () => {
+    const { link, token } = createdUploadLinkSchema.parse(
+      await (await make({ name: "Grandpa", expiresInDays: null })).json(),
+    );
+    expect(link.autoApprove).toBe(false);
+    const patch = (body: unknown, principal = seed.adult) =>
+      call(PATCH, "PATCH", `/api/v1/upload-links/${link.id}`, {
+        principal,
+        params: { id: link.id },
+        body,
+      });
+    expect((await patch({ autoApprove: true }, seed.child)).status).toBe(403);
+    expect((await patch({ autoApprove: true }, seed.contributor)).status).toBe(403);
+    expect((await patch({ autoApprove: "yes" })).status).toBe(400);
+    expect((await liveUploadLink(getDb(), token))?.autoApprove).toBe(false);
+
+    const on = await patch({ autoApprove: true });
+    expect(on.status).toBe(200);
+    expect(uploadLinkSchema.parse(await on.json())).toMatchObject({
+      id: link.id,
+      name: "Grandpa",
+      autoApprove: true,
+    });
+    expect(await liveUploadLink(getDb(), token)).toMatchObject({ id: link.id, autoApprove: true });
+    const audited = await getDb().auditLog.findFirstOrThrow({
+      where: { action: "upload_link.update", entityId: link.id },
+    });
+    expect(audited.diff).toEqual({ autoApprove: true });
+
+    await call(DELETE, "DELETE", `/api/v1/upload-links/${link.id}`, {
+      principal: seed.adult,
+      params: { id: link.id },
+    });
+    expect((await patch({ autoApprove: false })).status).toBe(404);
+  });
+
+  it("PHO-8: an adult can make a link that approves its photos from the start", async () => {
+    const { link } = createdUploadLinkSchema.parse(
+      await (await make({ name: "Oma", expiresInDays: null, autoApprove: true })).json(),
+    );
+    expect(link.autoApprove).toBe(true);
   });
 
   it("PHO-8: an expiring link opens until its last day ends, and nothing after", async () => {

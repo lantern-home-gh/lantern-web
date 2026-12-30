@@ -108,13 +108,18 @@ describe("/api/v1/integrations/immich", () => {
     expect(immich.state.requests).toEqual([]);
   });
 
-  it("PHO-1: refuses a bad key, an old server, or no key, and saves nothing", async () => {
+  it("PHO-1: refuses a bad key, an old server, a wrong address, or no key, and saves nothing", async () => {
     const wrongKey = await asAdmin(PUT, "PUT", { address: served.address, apiKey: "not-it" });
     expect(wrongKey).toMatchObject({ status: 422, json: { code: "immich_unauthorized" } });
     immich.state.version = { major: 1, minor: 135, patch: 3 };
     const old = await asAdmin(PUT, "PUT", { address: served.address, apiKey: KEY });
     expect(old).toMatchObject({ status: 422, json: { code: "immich_unsupported" } });
     immich.state.version = { major: 3, minor: 3, patch: 5 };
+    // An address that isn't Immich's, which the form words as one to check (#2100).
+    immich.state.fail = { path: "/", status: 404 };
+    const wrongAddress = await asAdmin(PUT, "PUT", { address: served.address, apiKey: KEY });
+    expect(wrongAddress).toMatchObject({ status: 422, json: { code: "immich_bad_response" } });
+    immich.state.fail = null;
     const keyless = await asAdmin(PUT, "PUT", { address: served.address });
     expect(keyless).toMatchObject({ status: 422, json: { code: "api_key_required" } });
     const notHttp = await asAdmin(PUT, "PUT", { address: "ftp://immich.local", apiKey: KEY });
