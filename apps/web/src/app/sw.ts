@@ -1,12 +1,20 @@
 // sw.ts: the service worker, bundled by Serwist at build time (serwist/[path]/route.ts) and served as /serwist/sw.js.
 
 // It precaches the build's static files and the /app and /display shells, and serves a shell when a page can't be
-// fetched; Lantern's own photos are kept once fetched; everything else, the API included, goes to the network untouched
-// (offline, the screens show the query cache they saved in IndexedDB, lib/offline-cache.ts). It also shows Web Push
-// notifications, and opens their page when tapped.
+// fetched; Lantern's own photos are kept once fetched, and a display's clips answered from the copies it keeps;
+// everything else, the API included, goes to the network untouched (offline, the screens show the query cache they
+// saved in IndexedDB, lib/offline-cache.ts). It also shows Web Push notifications, and opens their page when tapped.
 
-import { CacheFirst, ExpirationPlugin, NetworkOnly, Serwist, type PrecacheEntry } from "serwist";
-import { MEDIA_CACHE } from "../lib/media-cache";
+import {
+  CacheFirst,
+  ExpirationPlugin,
+  NetworkOnly,
+  RangeRequestsPlugin,
+  Serwist,
+  type PrecacheEntry,
+} from "serwist";
+import { MEDIA_CACHE } from "../lib/kept-media";
+import { keepShownMedia, mediaRuleFor } from "../lib/media-routes";
 import { notificationFor, tabFor } from "../lib/push-worker";
 
 /** The parts of a push event used here. */
@@ -68,17 +76,34 @@ const serwist = new Serwist({
   runtimeCaching: [
     { matcher: ({ request }) => request.mode === "navigate", handler: new NetworkOnly() },
     // A media key always names the same picture, so a kept copy is never stale; offline, recipes keep their photos.
-    // Cleared with the offline cache at sign-out, since Cache Storage is the origin's, not the person's. A clip isn't
-    // kept (PHO-7): it may be 100 MB, and a kept copy would answer a video's range requests whole, which Safari won't
-    // play; offline, a clip shows as its poster.
+    // Cleared with the offline cache at sign-out, since Cache Storage is the origin's, not the person's.
     {
-      matcher: ({ url, request }) =>
-        request.method === "GET" &&
-        url.pathname.startsWith("/api/v1/media/") &&
-        !url.pathname.endsWith(".clip.mp4"),
+      matcher: ({ request }) => mediaRuleFor(request) === "app-still",
       handler: new CacheFirst({
         cacheName: MEDIA_CACHE,
         plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 30 * 24 * 60 * 60 })],
+      }),
+    },
+    // A display keeps far more, by size rather than number, and for as long as it's shown (DSP-8, lib/kept-media.ts).
+    // no-store, so the browser's own cache holds no second copy that unpairing couldn't erase.
+    {
+      matcher: ({ request }) => mediaRuleFor(request) === "display-still",
+      handler: new CacheFirst({
+        cacheName: MEDIA_CACHE,
+        matchOptions: { ignoreVary: true },
+        fetchOptions: { cache: "no-store" },
+        plugins: [keepShownMedia()],
+      }),
+    },
+    // A video element asks for a clip in ranges, which the range plugin cuts from the whole file when it's kept.
+    // NOTE: no fetchOptions. Any option makes the browser build the request again without its Range header, and Safari
+    // won't play a clip that isn't kept when the server sends it whole.
+    {
+      matcher: ({ request }) => mediaRuleFor(request) === "display-clip",
+      handler: new CacheFirst({
+        cacheName: MEDIA_CACHE,
+        matchOptions: { ignoreVary: true },
+        plugins: [keepShownMedia(), new RangeRequestsPlugin()],
       }),
     },
   ],

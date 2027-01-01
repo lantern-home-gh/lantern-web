@@ -1,11 +1,7 @@
-// media-cache.ts: the service worker's cache of Lantern's own photos: its name, shared by the worker that fills it and
-// the sign-out that empties it, and warming a photo into it so a display shows it with the server gone.
+// media-cache.ts: warming a photo into the service worker's cache, so a screen shows it with the server gone.
 
 import { apiEndpoint } from "@app/shared";
 import { mediaSrc, storedMediaTicket } from "./media-src";
-
-/** The Cache Storage cache the service worker keeps `/api/v1/media/` responses in. */
-export const MEDIA_CACHE = "lantern-media";
 
 const warmed = new Set<string>();
 

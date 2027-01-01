@@ -15,11 +15,14 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { AppProviders } from "@/app/app/providers";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { clearOfflineCache } from "@/lib/offline-cache";
+import { clearOfflineCache, keptByUnpairedDisplay, readCacheOwner } from "@/lib/offline-cache";
 import { OfflineOwner } from "@/lib/offline-writes";
 import { queryKeys } from "@/lib/query-keys";
 import { useCurrentDevice } from "@/lib/queries";
 import { DisplayShell } from "../shell";
+
+/** The query keys the pairing screen and the device record use, which stay when a display's data goes. */
+const PAIRING_KEYS: readonly unknown[] = ["device", "pairing-code", "pairing-poll"];
 
 /** The display page, with its own query client. */
 export default function DisplayPage() {
@@ -39,6 +42,17 @@ function Display() {
   const client = useQueryClient();
   const unpaired = device.error instanceof ApiError && device.error.problem.status === 401;
   const current = unpaired ? undefined : device.data;
+
+  // Revoked while it was off or offline, a display only learns of it here, and erases what it kept (DSP-8).
+  // NOTE: the pairing screen's own queries stay. It mounted first, and removing one it's waiting on would leave it
+  // waiting for good (`forgetLastOwner` in lib/offline-cache.ts).
+  useEffect(() => {
+    if (!unpaired || !keptByUnpairedDisplay(readCacheOwner())) return;
+    // Memory first, waiting writes included, so a save the persister put off can't write them back.
+    client.getMutationCache().clear();
+    client.removeQueries({ predicate: (query) => !PAIRING_KEYS.includes(query.queryKey[0]) });
+    void clearOfflineCache();
+  }, [unpaired, client]);
 
   // Revoked or newly paired, the display is a different principal: the last one's cache goes, in IndexedDB and in
   // memory, before the device record is asked for again.

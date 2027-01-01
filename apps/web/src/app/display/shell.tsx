@@ -66,6 +66,7 @@ import { applyScreenTransitions, SCREEN_ENTER_CLASS, screenKey } from "@/lib/scr
 import { useNow } from "@/lib/use-now";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { KeepAwakeProvider } from "@/lib/keep-awake";
+import { prepareKeptMedia } from "@/lib/kept-media";
 import { useWakeLock } from "@/lib/use-wake-lock";
 import { cn } from "@/lib/utils";
 import {
@@ -409,11 +410,12 @@ export function DisplayShell({
   useMealWarmup(household.data, { thumbnails: true });
   // Today's chores, so the Chores tab checks off with no signal (DSP-8).
   useChoreWarmup(household.data?.timezone ?? "UTC");
-  // The offline cache is this display's (DSP-8); one left by another principal is thrown away.
+  // The offline cache is this display's (DSP-8); one left by another principal is thrown away. Then its store for
+  // photos and clips is readied, after the claim, which may erase it.
   useEffect(() => {
     void claimOfflineCache(`device:${device.id}`, () => {
       forgetLastOwner(client, queryKeys.devices.current);
-    });
+    }).then(prepareKeptMedia);
   }, [device.id, client]);
   // The tabs that have shipped, in SPEC Section 8.3's order (DSP-3); the route picks one, and `/display` itself opens
   // the display's home tab (DSP-2).

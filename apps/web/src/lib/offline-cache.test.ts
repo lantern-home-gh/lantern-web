@@ -12,6 +12,7 @@ import {
   deserializeCache,
   forgetLastOwner,
   keepCacheOnSignIn,
+  keptByUnpairedDisplay,
   readCacheOwner,
   restoreForAge,
   restoreForVersion,
@@ -281,6 +282,17 @@ describe("the cache's owner", () => {
     expect(keepCacheOnSignIn("user:a", "b")).toBe(false);
     expect(keepCacheOnSignIn("device:a", "a")).toBe(false);
     expect(keepCacheOnSignIn(null, "a")).toBe(false);
+  });
+});
+
+describe("keptByUnpairedDisplay", () => {
+  // A display revoked while it was off never heard of it, and kept every photo behind its pairing screen. Someone
+  // signed in who opens /display gets the same screen, and mustn't lose what they queued.
+  it("DSP-8: erases what a display left, and nobody else's cache", () => {
+    expect(keptByUnpairedDisplay("device:d")).toBe(true);
+    expect(keptByUnpairedDisplay("user:a")).toBe(false);
+    expect(keptByUnpairedDisplay("signing-in")).toBe(false);
+    expect(keptByUnpairedDisplay(null)).toBe(false);
   });
 });
 

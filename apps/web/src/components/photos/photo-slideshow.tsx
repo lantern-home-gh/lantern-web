@@ -100,7 +100,7 @@ export function PhotoSlideshow({
   const [show, setShow] = useState(() => startSlideshow(context));
   // Each photo's fit, measured when its image loads: before it takes over, so it never changes on screen.
   const [fits, setFits] = useState<ReadonlyMap<string, PhotoFit>>(() => new Map());
-  // Clips that wouldn't play, as offline (a clip is never kept, #937): their posters show for the usual time.
+  // Clips that wouldn't play, as offline when they aren't kept (#2159): their posters show for the usual time.
   const [clipFailed, setClipFailed] = useState<ReadonlySet<string>>(() => new Set());
   // The timers read the latest photos without restarting, so a refetch doesn't cut a photo's time short.
   const contextRef = useRef(context);

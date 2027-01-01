@@ -16,6 +16,8 @@ export const { dynamic, dynamicParams, revalidate, generateStaticParams, GET } =
     swSrc: "src/app/sw.ts",
     // The native esbuild the worker's build already installs, rather than esbuild-wasm.
     useNativeEsbuild: true,
+    // A plain script rather than a module, so it registers as a classic worker (app/providers.tsx).
+    esbuildOptions: { format: "iife" },
     // Serwist's default patterns leave out fonts; the bundled Figtree has to be there offline.
     globPatterns: [".next/static/**/*.{js,css,woff2,png,svg,ico,json,webmanifest}"],
     additionalPrecacheEntries: [

@@ -50,7 +50,9 @@ export function AppProviders({ children }: { readonly children: ReactNode }) {
       // online catches up through its change stream rather than a reload.
       cacheOnNavigation={false}
       reloadOnOnline={false}
-      options={{ scope: "/" }}
+      // Classic, since Gecko before 147, which the photo frame app's web view is, can't register a module worker. The
+      // build leaves no import or export in it (serwist/[path]/route.ts).
+      options={{ scope: "/", type: "classic" }}
     >
       <PersistQueryClientProvider
         client={client}

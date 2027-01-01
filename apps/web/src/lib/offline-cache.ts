@@ -11,7 +11,7 @@ import { hashKey, type Query, type QueryClient, type QueryKey } from "@tanstack/
 import type { PersistedClient, Persister } from "@tanstack/react-query-persist-client";
 import { Temporal, nowInstant } from "@app/shared";
 import { createStore, del, get, set, type UseStore } from "idb-keyval";
-import { MEDIA_CACHE } from "./media-cache";
+import { clearKeptMedia } from "./kept-media";
 
 /**
  * Bumped when what a cached read holds changes in a way its readers need, such as a field a screen reads without a
@@ -283,6 +283,18 @@ export function keepCacheOnSignIn(owner: string | null, userId: string): boolean
 }
 
 /**
+ * Whether a browser showing the pairing screen still holds what it kept as a paired display, and must erase it. A
+ * display revoked while it was off never hears of it, and finds out from a 401 when it next starts. Someone signed in
+ * who opens `/display` in an unpaired browser gets the same 401, and their cache and queued writes must stay.
+ *
+ * @param owner - The cache's owner, from {@link readCacheOwner}.
+ * @returns True to clear it.
+ */
+export function keptByUnpairedDisplay(owner: string | null): boolean {
+  return owner?.startsWith("device:") ?? false;
+}
+
+/**
  * Records the cache's owner, or forgets it. Side effects: writes localStorage (unless the cache is this tab's alone,
  * {@link keepOfflineCacheInTab}) and this tab's claim.
  *
@@ -301,14 +313,14 @@ export function setCacheOwner(owner: string | null): void {
 
 /**
  * Throws away the persisted cache and forgets its owner. Side effects: deletes the IndexedDB key, the localStorage
- * entry (unless the cache is this tab's alone, {@link keepOfflineCacheInTab}), and the service worker's photo cache.
+ * entry (unless the cache is this tab's alone, {@link keepOfflineCacheInTab}), and every photo and clip kept.
  *
  * @returns Resolves when they're gone; never rejects.
  */
 export async function clearOfflineCache(): Promise<void> {
   setCacheOwner(null);
   // The service worker's photos too: Cache Storage belongs to the origin, so the next person would see them.
-  if (typeof caches !== "undefined") await caches.delete(MEDIA_CACHE).catch(() => false);
+  await clearKeptMedia();
   if (typeof indexedDB === "undefined") return;
   await del(CACHE_KEY, store()).catch(() => undefined);
 }
