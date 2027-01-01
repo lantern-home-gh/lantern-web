@@ -1,7 +1,6 @@
 // pictures.ts: the pictures of avatars, routine steps, and rewards: made from library photos, which they outlive there
 // and never show among, and avatars members upload, kept the same way.
 
-import { readFile } from "node:fs/promises";
 import {
   mediaKey,
   mediaUrl,
@@ -14,7 +13,8 @@ import type { Db } from "../db";
 import { fromInstant } from "../db/dates";
 import { AttemptLimiter } from "../devices/elevation";
 import { ConflictError, ForbiddenError, ValidationFailedError } from "../errors";
-import { removePhotoFiles, resolvePhotoPath, writePhotoFiles } from "../files/photos";
+import { discardPhotoFiles, photoStore, writePhotoFiles } from "../files/photos";
+import { photoName } from "../files/store";
 import type { Photo } from "../generated/prisma/client";
 import { uuidv7 } from "../ids";
 import type { makeRenditions } from "../images/process";
@@ -81,26 +81,18 @@ export async function pictureFor(
   const copy = async (key: string) => {
     const parsed = parseMediaKey(key);
     if (parsed === null) throw new Error(`A photo's key isn't a media key: ${key}`);
-    return {
-      key: mediaKey(id, parsed.rendition, parsed.format),
-      bytes: new Uint8Array(await readFile(resolvePhotoPath(key, env))),
-    };
+    const bytes = await photoStore(photo.storage, env).readWhole(photoName(key));
+    return bytes === null ? null : { key: mediaKey(id, parsed.rendition, parsed.format), bytes };
   };
-  // NOTE: the row read above holds no lock, so a hiding or the sync can delete the files before they're read. Their
-  // absence then means the photo just left the library, the same refusal as a hidden or deleted row, not a server fault.
-  const copies = await Promise.all([copy(photo.displayKey), copy(photo.thumbKey)]).catch(
-    (error: unknown) => {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw error;
-    },
-  );
-  if (copies === null) {
-    // Or the files were lost, in a restore without them, say. The library then shows the photo from Immich
+  const [display, thumb] = await Promise.all([copy(photo.displayKey), copy(photo.thumbKey)]);
+  if (display === null || thumb === null) {
+    // NOTE: the row read above holds no lock, so a hiding or the sync can delete the files before they're read. Their
+    // absence then means the photo just left the library, the same refusal as a hidden or deleted row, not a server
+    // fault. Or the files were lost, in a restore without them, say. The library then shows the photo from Immich
     // (photos/source.ts), so it can be chosen too. Only a sync sets a checksum: without one the asset id is made up.
     if (photo.source === "immich" && photo.sourceChecksum !== null) return namePhoto(db, photo);
     throw unknownPhoto();
   }
-  const [display, thumb] = copies;
   await writePhotoFiles(id, [display, thumb], env);
   try {
     await db.photo.create({
@@ -117,7 +109,7 @@ export async function pictureFor(
       },
     });
   } catch (error) {
-    await removePhotoFiles(id, env).catch(() => undefined);
+    await discardPhotoFiles(id, env);
     throw error;
   }
   return id;

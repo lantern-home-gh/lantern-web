@@ -13,7 +13,9 @@ import { publishChange } from "../changes/notify";
 import type { Db, Tx } from "../db";
 import { toPhoto } from "../db/photos";
 import { NotFoundError } from "../errors";
-import { removePhotoFiles } from "../files/photos";
+import { photoStore } from "../files/photos";
+import { removeAfterCommit } from "../files/removals";
+import { photoFolder } from "../files/store";
 import type { Prisma } from "../generated/prisma/client";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
@@ -136,8 +138,9 @@ export async function updatePhoto(
     await publishChange(tx, ["photo", "album"], [id]);
     return photo;
   });
-  // After the commit, since files can't roll back. A failure here leaves the files to the nightly purge, which removes
-  // every hidden photo's, so the hiding itself still stands.
-  await removePhotoFiles(id, env).catch(() => undefined);
+  // A failure leaves the files to the nightly purge, which removes every hidden photo's.
+  await removeAfterCommit(db, "/api/v1/photos/:id", [
+    () => photoStore(updated.storage, env).remove(photoFolder(id)),
+  ]);
   return toPhoto(updated);
 }

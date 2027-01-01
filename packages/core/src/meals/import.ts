@@ -18,7 +18,7 @@ import type { Db } from "../db";
 import { RECIPE_INCLUDE } from "../db/recipes";
 import { readCommitted } from "../db/transaction";
 import { AttemptLimiter } from "../devices/elevation";
-import { removePhotoFiles } from "../files/photos";
+import { discardPhotoFiles } from "../files/photos";
 import { getHouseholdSettings } from "../household/household";
 import { downloadImage } from "../images/download";
 import { authorize } from "../permissions";
@@ -240,7 +240,7 @@ async function saveImport(
   } catch (error) {
     if (photo !== null) {
       await db.photo.delete({ where: { id: photo.id } }).catch(() => undefined);
-      await removePhotoFiles(photo.id).catch(() => undefined);
+      await discardPhotoFiles(photo.id);
     }
     throw error;
   }

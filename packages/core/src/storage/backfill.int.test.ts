@@ -10,6 +10,7 @@ import { mediaKey } from "@app/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDb } from "../db";
 import { writePhotoFiles } from "../files/photos";
+import { brokenDataDir } from "../files/test-support";
 import { backfillPhotoSizes } from "./backfill";
 
 const db = getDb();
@@ -71,6 +72,12 @@ afterAll(async () => {
 });
 
 describe("backfillPhotoSizes", () => {
+  // A size of 0 is kept for good, so one is never written for a photo that only couldn't be read.
+  it("PHO-6: records nothing while the files can't be read", async () => {
+    await expect(backfillPhotoSizes(db, await brokenDataDir())).rejects.toThrow();
+    expect(await db.photo.findUnique({ where: { id: ids.old } })).toHaveProperty("bytes", null);
+  });
+
   it("PHO-6: records an older photo's size from its files, once", async () => {
     expect(await backfillPhotoSizes(db, env)).toBe(2);
     const rows = await db.photo.findMany({ select: { id: true, bytes: true } });

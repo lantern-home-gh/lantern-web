@@ -1,9 +1,9 @@
 // backfill.ts: sizes for the photos stored before Lantern recorded them (imported recipe photos, older demo
 // placeholders), read once from their files, so storage usage can keep summing rows.
 
-import { stat } from "node:fs/promises";
 import type { Db } from "../db";
-import { resolvePhotoPath } from "../files/photos";
+import { photoStore } from "../files/photos";
+import { photoName } from "../files/store";
 
 /** Rows read per page, walked by id, so a large library is never loaded at once. */
 const PAGE = 200;
@@ -27,6 +27,7 @@ export async function backfillPhotoSizes(
   db: Db,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<number> {
+  const store = photoStore("local", env);
   let sized = 0;
   let after: string | undefined;
   for (;;) {
@@ -45,7 +46,9 @@ export async function backfillPhotoSizes(
     });
     for (const row of rows) {
       let bytes = 0;
-      for (const key of [row.displayKey, row.thumbKey]) bytes += await fileSize(key, env);
+      for (const key of [row.displayKey, row.thumbKey]) {
+        bytes += (await store.stat(photoName(key)))?.size ?? 0;
+      }
       // Only while it still has none: a size recorded meanwhile is the one to keep.
       const { count } = await db.photo.updateMany({
         where: { id: row.id, bytes: null },
@@ -55,22 +58,5 @@ export async function backfillPhotoSizes(
     }
     if (rows.length < PAGE) return sized;
     after = rows.at(-1)?.id;
-  }
-}
-
-/**
- * A rendition's size, or 0 when it isn't there.
- *
- * @param key - Its media key.
- * @param env - The environment, for APP_DATA_DIR.
- * @returns Its bytes.
- * @throws Error for a key that doesn't parse, or a file that can't be read for any reason but its absence.
- */
-async function fileSize(key: string, env: Readonly<Record<string, string | undefined>>) {
-  try {
-    return (await stat(resolvePhotoPath(key, env))).size;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
-    throw error;
   }
 }

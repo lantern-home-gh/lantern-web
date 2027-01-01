@@ -1,12 +1,9 @@
 // files.ts: the files relatives upload, kept under `$APP_DATA_DIR/uploads/` until an adult approves or declines them:
 // their names, written whole, read back, and removed.
 
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { diskPath, diskStore } from "../files/disk-store";
+import { uploadName } from "../files/store";
 import type { PhotoType } from "../images/sniff";
-
-/** A stored upload's name: its id, and the extension its bytes say. Nothing else is ever opened. */
-const FILE_NAME = /^[0-9a-f-]{36}\.(?:jpg|png|gif|webp|avif|heic)$/;
 
 /** The extension and media type of each kind of photo. */
 const KINDS: Readonly<
@@ -33,7 +30,7 @@ export function uploadFile(id: string, type: PhotoType): { name: string; mimeTyp
 }
 
 /**
- * Where a stored upload lives.
+ * Where a stored upload lives on this server's disk.
  *
  * @param name - Its stored name.
  * @param env - The environment, for APP_DATA_DIR.
@@ -44,12 +41,11 @@ export function uploadFilePath(
   name: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  if (!FILE_NAME.test(name)) throw new Error(`${name} isn't an upload's file.`);
-  return path.join(env.APP_DATA_DIR ?? "/data", "uploads", name);
+  return diskPath(uploadName(name), env);
 }
 
 /**
- * Stores an upload's file, written beside its name and then renamed, so nothing reads half of one.
+ * Stores an upload's file, whole or not at all.
  *
  * Side effects: creates `uploads/` and writes the file, readable by the app's user only.
  *
@@ -62,11 +58,7 @@ export async function writeUploadFile(
   bytes: Uint8Array,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<void> {
-  const target = uploadFilePath(name, env);
-  await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-  const partial = `${target}.partial`;
-  await writeFile(partial, bytes, { mode: 0o600 });
-  await rename(partial, target);
+  await diskStore(env).write(uploadName(name), bytes);
 }
 
 /**
@@ -75,17 +67,13 @@ export async function writeUploadFile(
  * @param name - The stored name.
  * @param env - The environment.
  * @returns The file, or null when it is gone.
+ * @throws The disk's error for a file that can't be read, which doesn't mean it's gone.
  */
 export async function readUploadFile(
   name: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<Uint8Array | null> {
-  try {
-    return new Uint8Array(await readFile(uploadFilePath(name, env)));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
+  return diskStore(env).readWhole(uploadName(name));
 }
 
 /**
@@ -100,5 +88,23 @@ export async function removeUploadFile(
   name: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<void> {
-  await rm(uploadFilePath(name, env), { force: true });
+  await diskStore(env).remove(uploadName(name));
+}
+
+/**
+ * Takes back the file of an upload whose row was never saved. Never fails, since the error that led here is the one to
+ * tell.
+ *
+ * Side effects: deletes the file for good, if there is one.
+ *
+ * @param name - The stored name.
+ * @param env - The environment.
+ */
+export async function discardUploadFile(
+  name: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<void> {
+  await diskStore(env)
+    .discard(uploadName(name))
+    .catch(() => undefined);
 }

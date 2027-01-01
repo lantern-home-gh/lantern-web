@@ -4,12 +4,11 @@
 // It is a portable copy for the household, not a backup: the backup is the pg_dump (#69) with the data directory, which
 // restores; this is for reading and for moving elsewhere. Password, PIN, token, and link secrets are never in it.
 
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
 import { mediaKey, Temporal, nowInstant } from "@app/shared";
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { recordAudit } from "../audit";
-import { resolvePhotoPath } from "../files/photos";
+import { photoStore } from "../files/photos";
+import { photoName, type FileStore, type StoredName } from "../files/store";
 import type { Db } from "../db";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
@@ -403,7 +402,7 @@ export async function exportEverything(
         photo.displayKey,
         photo.thumbKey,
         ...(photo.kind === "video" ? [mediaKey(photo.id, "clip", "mp4")] : []),
-      ].map((key) => ({ id: photo.id, key })),
+      ].map((key) => ({ store: photoStore(photo.storage), key })),
     );
   const chunks = zipChunks(json, files);
   // Pulled, not pushed: the next file is read only as the download takes the last, so a slow client never makes the
@@ -427,12 +426,14 @@ export async function exportEverything(
  * `photos/<id>/<key>`. Pictures are already compressed, so they are stored, not deflated.
  *
  * @param json - data.json's text.
- * @param files - The photo files the rows name.
+ * @param files - The photo files the rows name, and where each is.
  * @yields The archive's bytes, in order.
+ * @throws The store's error for a file it can't get at, which ends the download: a zip that quietly lacks photos could
+ *   be someone's only copy.
  */
 async function* zipChunks(
   json: string,
-  files: readonly { readonly id: string; readonly key: string }[],
+  files: readonly { readonly store: FileStore; readonly key: string }[],
 ): AsyncGenerator<Uint8Array, void, undefined> {
   const ready: Uint8Array[] = [];
   let failure: Error | null = null;
@@ -453,20 +454,21 @@ async function* zipChunks(
   zip.add(folder);
   folder.push(new Uint8Array(0), true);
   yield* drain();
-  for (const file of files) {
-    let path: string;
+  for (const { store, key } of files) {
+    let name: StoredName;
     try {
-      path = resolvePhotoPath(file.key);
+      name = photoName(key);
     } catch {
       continue;
     }
-    // A row whose file is gone (a restore without the data directory) is skipped; its row is still in data.json.
-    const info = await stat(path).catch(() => null);
-    if (!info?.isFile()) continue;
-    const entry = new ZipPassThrough(`photos/${file.id}/${file.key}`);
+    const read = await store.read(name);
+    // A row whose file is gone (a restore without the data directory) is skipped; its row is still in data.json. There's
+    // no 416 without a range.
+    if (read === null || read.status === 416) continue;
+    const entry = new ZipPassThrough(name);
     zip.add(entry);
-    for await (const chunk of createReadStream(path)) {
-      entry.push(chunk as Uint8Array);
+    for await (const chunk of read.body instanceof Uint8Array ? [read.body] : read.body) {
+      entry.push(chunk);
       yield* drain();
     }
     entry.push(new Uint8Array(0), true);

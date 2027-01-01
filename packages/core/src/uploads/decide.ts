@@ -11,24 +11,21 @@ import { publishChange } from "../changes/notify";
 import type { Db } from "../db";
 import { fromInstant, toInstant } from "../db/dates";
 import { NotFoundError, UnavailableError } from "../errors";
-import { removePhotoFiles, writePhotoFiles } from "../files/photos";
+import { discardPhotoFiles, writePhotoFiles } from "../files/photos";
+import { removeAfterCommit } from "../files/removals";
 import { storedImmichClient, type ImmichDependencies } from "../immich/connection";
 import { getHouseholdIntl } from "../household/household";
 import { uuidv7 } from "../ids";
 import { renderPhoto } from "../images/photo";
 import { UnreadableImageError } from "../images/process";
 import { sendJob } from "../jobs/queue";
-import { createLogger } from "../logger";
 import { authorize } from "../permissions";
 import { displayRenditionSize } from "../photos/display-size";
 import type { Principal } from "../principal";
-import { recordServerError } from "../reports/outbox";
 import { readUploadFile, removeUploadFile } from "./files";
 
 /** The queue of approvals the worker carries out. */
 export const APPROVE_UPLOAD_QUEUE = "approve-upload";
-
-const logger = createLogger("uploads");
 
 /** What an approval job carries. */
 export interface ApproveUploadJob {
@@ -130,7 +127,7 @@ export async function declineUpload(
     await publishChange(tx, ["upload"], [id]);
     return upload.file;
   });
-  await removeUploadFile(file);
+  await removeAfterCommit(db, "/api/v1/uploads/:id/decline", [() => removeUploadFile(file)]);
 }
 
 /** Sends an approval's job to the worker; `sendJob` outside tests. */
@@ -155,31 +152,6 @@ async function takeBack(db: Db, uploadId: string, errorCode: string | null): Pro
     });
     if (count > 0) await publishChange(tx, ["upload"], [uploadId]);
   });
-}
-
-/**
- * Removes an approved upload's original, once its photo is saved elsewhere. The approval stands whatever happens here:
- * a file left behind takes only space, so a failure is logged and reported rather than thrown.
- *
- * Side effects: deletes the file; on a failure, logs it and keeps a server error report while the household sends them.
- *
- * @param db - The database client.
- * @param upload - The approved upload.
- * @param upload.id - Its id.
- * @param upload.file - Its file's name.
- * @param env - The environment, for APP_DATA_DIR.
- */
-async function removeOriginal(
-  db: Db,
-  upload: { readonly id: string; readonly file: string },
-  env: Readonly<Record<string, string | undefined>> | undefined,
-): Promise<void> {
-  try {
-    await removeUploadFile(upload.file, env);
-  } catch (error) {
-    logger.error({ err: error, uploadId: upload.id }, "Couldn't remove an approved upload's file");
-    await recordServerError(() => db, error, APPROVE_UPLOAD_QUEUE);
-  }
 }
 
 /**
@@ -302,6 +274,9 @@ export async function runUploadApproval(
     await takeBack(db, uploadId, code);
     return code;
   };
+  // Once the photo is saved elsewhere. The approval stands even if this fails.
+  const removeOriginal = () =>
+    removeAfterCommit(db, APPROVE_UPLOAD_QUEUE, [() => removeUploadFile(upload.file, deps.env)]);
   // Any other failure (a full disk, the database, a decrypt) puts it back in the queue too, then goes on to the worker's
   // log: left approving, nothing would ever carry it out or let it be declined (#1370).
   try {
@@ -352,7 +327,7 @@ export async function runUploadApproval(
         });
         await publishChange(tx, ["upload", "immich"], [uploadId]);
       });
-      await removeOriginal(db, upload, deps.env);
+      await removeOriginal();
       return "approved";
     }
     let rendered: Awaited<ReturnType<typeof renderPhoto>>;
@@ -415,10 +390,10 @@ export async function runUploadApproval(
         await publishChange(tx, ["photo", "album", "upload"], [id, album.id, uploadId]);
       });
     } catch (error) {
-      await removePhotoFiles(id, deps.env);
+      await discardPhotoFiles(id, deps.env);
       throw error;
     }
-    await removeOriginal(db, upload, deps.env);
+    await removeOriginal();
     return "approved";
   } catch (error) {
     await fail("internal").catch(() => undefined);

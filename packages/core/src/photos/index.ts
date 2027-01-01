@@ -3,7 +3,8 @@
 
 export { listAlbums } from "./albums";
 export { openMedia } from "./media";
-export type { AskedRange, OpenedPicture, PictureAnswer, PictureRequest } from "./source";
+export type { OpenedPicture, PictureAnswer, PictureRequest } from "./source";
+export type { AskedRange } from "../files/range";
 export { listPhotos, updatePhoto } from "./library";
 export {
   DEFAULT_DISPLAY_SIZE,

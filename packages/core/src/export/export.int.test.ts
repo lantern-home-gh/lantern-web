@@ -9,12 +9,13 @@ process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
 
 import { Temporal, mediaKey } from "@app/shared";
 import { unzipSync } from "fflate";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setPin } from "../admin/admin";
 import { createAuth } from "../auth/auth";
 import { getDb } from "../db";
 import { ForbiddenError } from "../errors";
 import { writePhotoFiles } from "../files/photos";
+import { brokenDataDir } from "../files/test-support";
 import { Prisma } from "../generated/prisma/client";
 import { createLogger } from "../logger";
 import type { Principal } from "../principal";
@@ -497,6 +498,14 @@ describe("exportEverything", () => {
       expect((data[key] as unknown[]).length, key).toBeGreaterThan(0);
     }
     expect(await db.auditLog.count({ where: { action: "household.export" } })).toBeGreaterThan(0);
+  });
+
+  // The zip may be all someone keeps, so one that left photos out without a word would lose them.
+  it("OPS-1: fails the download when the photos can't be read", async () => {
+    vi.stubEnv("APP_DATA_DIR", (await brokenDataDir()).APP_DATA_DIR);
+    const { stream } = await exportEverything(db, admin);
+    await expect(new Response(stream).arrayBuffer()).rejects.toThrow();
+    vi.unstubAllEnvs();
   });
 
   it("leaves out every secret: passwords, PINs, tokens, and links", async () => {

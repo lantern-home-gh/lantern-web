@@ -10,6 +10,7 @@ import { mediaKey } from "@app/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDb } from "../db";
 import { photoDirectory, writePhotoFiles } from "../files/photos";
+import { brokenDataDir } from "../files/test-support";
 import type { Principal } from "../principal";
 import { listPhotos, updatePhoto } from "./library";
 
@@ -152,6 +153,13 @@ describe("updatePhoto", () => {
         kind: "forbidden",
       });
     }
+  });
+
+  it("PHO-4: hides a photo whose files can't be removed, and leaves them for the purge", async () => {
+    const env = await brokenDataDir();
+    await expect(
+      updatePhoto(db, people.adult, ids.garden, { hidden: true }, env),
+    ).resolves.toMatchObject({ hidden: true });
   });
 
   // #1376: the photo was read outside the hiding's transaction and updated by id, so a hide racing the sync's swap of a

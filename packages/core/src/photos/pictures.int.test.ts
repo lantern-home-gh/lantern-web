@@ -14,6 +14,7 @@ import { getDb } from "../db";
 import { AttemptLimiter } from "../devices/elevation";
 import { ForbiddenError } from "../errors";
 import { removePhotoFiles, resolvePhotoPath, writePhotoFiles } from "../files/photos";
+import { brokenDataDir } from "../files/test-support";
 import { uuidv7 } from "../ids";
 import { lockConnection } from "../immich/leave";
 import { setOwnAvatar, updateMember } from "../members/members";
@@ -222,6 +223,13 @@ describe("pictures", () => {
     for (const id of [hidden, gone]) {
       await expect(pictureFor(db, id)).rejects.toMatchObject({ code: "unknown_photo" });
     }
+  });
+
+  // Told "choose a photo from the library", nobody would look for a disk that can't be read.
+  it("PHO-1: throws for a photo whose files can't be read, rather than calling it unknown", async () => {
+    await expect(
+      pictureFor(db, await libraryPhoto(), await brokenDataDir()),
+    ).rejects.toHaveProperty("code", "ENOTDIR");
   });
 
   it("refuses a recipe's photo, a deleted one, and an unknown id", async () => {

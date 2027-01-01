@@ -8,6 +8,7 @@ import type { Db, Tx } from "../db";
 import { fromInstant } from "../db/dates";
 import { ConflictError, NotFoundError } from "../errors";
 import { removePhotoFiles } from "../files/photos";
+import { removeAfterCommit } from "../files/removals";
 import type { ImmichAlbum, ImmichClient } from "../integrations/immich/client";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
@@ -242,5 +243,9 @@ export async function unlinkImmichAlbum(
     return left;
   });
   // Once committed, since files can't roll back: a photo whose album is chosen again shows from Immich (PHO-1).
-  for (const photoId of leaving) await removePhotoFiles(photoId, env);
+  await removeAfterCommit(
+    db,
+    "/api/v1/integrations/immich/albums/:id",
+    leaving.map((photoId) => () => removePhotoFiles(photoId, env)),
+  );
 }

@@ -17,6 +17,7 @@ import type { Db, Tx } from "../db";
 import { fromInstant, toInstant } from "../db/dates";
 import { NotFoundError, UnavailableError, ValidationFailedError } from "../errors";
 import { removePhotoFiles } from "../files/photos";
+import { removeAfterCommit } from "../files/removals";
 import {
   createImmichClient,
   type ImmichClient,
@@ -470,5 +471,9 @@ export async function disconnectImmich(
     return left;
   });
   // Once committed, since files can't roll back: a photo chosen again later shows from Immich (PHO-1).
-  for (const photoId of leaving) await removePhotoFiles(photoId, env);
+  await removeAfterCommit(
+    db,
+    "/api/v1/integrations/immich",
+    leaving.map((photoId) => () => removePhotoFiles(photoId, env)),
+  );
 }

@@ -1,5 +1,5 @@
 // source.test.ts: a stored picture's file is opened only once its answer's body is read, and closed when the reader
-// leaves; a range as it falls within a picture's size; and what is logged and reported while Immich stands in.
+// leaves; one that can't be read isn't called missing; and what is logged and reported while Immich stands in.
 
 // Guards against files left open by answers nobody reads: a HEAD's, or one to a browser that has left. What the media
 // route makes of a picture from Immich is in its own live.int.test.ts.
@@ -14,10 +14,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { Db } from "../db";
 import { NotFoundError } from "../errors";
 import { removePhotoFiles, writePhotoFiles } from "../files/photos";
+import { brokenDataDir } from "../files/test-support";
 import { deriveKey, encryptSecret } from "../crypto";
 import { fakeImmich } from "../integrations/immich/test-support";
 import { recordServerError } from "../reports/outbox";
-import { openPicture, rangeWithin, type PictureRequest } from "./source";
+import { openPicture, type PictureRequest } from "./source";
 
 const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
 vi.mock("../logger", () => ({ createLogger: () => ({ warn }) }));
@@ -168,6 +169,18 @@ describe("openPicture, from Immich", () => {
     );
   });
 
+  // A "not found" would pass a disk that can't be read off as photos that are gone, and no one would hear of it.
+  it("PHO-2: throws the disk's error for a file it can't read, but shows a synced photo from Immich", async () => {
+    process.env.APP_DATA_DIR = (await brokenDataDir()).APP_DATA_DIR;
+    try {
+      await expect(open(KEY)).rejects.toHaveProperty("code", "ENOTDIR");
+      await expect(open("../etc/passwd")).rejects.toThrow(NotFoundError);
+      expect((await (await openSynced("http://unreadable.local")).answer(whole)).status).toBe(200);
+    } finally {
+      process.env.APP_DATA_DIR = dataDir;
+    }
+  });
+
   it("PHO-1: logs an outage once, and the next one again", async () => {
     warn.mockClear();
     const picture = await openSynced("http://down.local");
@@ -180,24 +193,5 @@ describe("openPicture, from Immich", () => {
       expect((await picture.answer(whole)).status).toBe(200);
     }
     expect(warn).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("rangeWithin", () => {
-  it("PHO-7: cuts a range to the end, and gives all of a short file for more last bytes than it has", () => {
-    expect(rangeWithin({ start: 0, end: 9 }, 100)).toEqual({ start: 0, end: 9 });
-    expect(rangeWithin({ start: 90, end: null }, 100)).toEqual({ start: 90, end: 99 });
-    expect(rangeWithin({ start: 50, end: 500 }, 100)).toEqual({ start: 50, end: 99 });
-    expect(rangeWithin({ start: 99, end: 99 }, 100)).toEqual({ start: 99, end: 99 });
-    expect(rangeWithin({ last: 5 }, 100)).toEqual({ start: 95, end: 99 });
-    expect(rangeWithin({ last: 500 }, 100)).toEqual({ start: 0, end: 99 });
-  });
-
-  it("PHO-7: refuses a range wholly past the end, and any of an empty file", () => {
-    expect(rangeWithin({ start: 100, end: null }, 100)).toBe("unsatisfiable");
-    expect(rangeWithin({ start: 200, end: 300 }, 100)).toBe("unsatisfiable");
-    expect(rangeWithin({ last: 0 }, 100)).toBe("unsatisfiable");
-    expect(rangeWithin({ last: 5 }, 0)).toBe("unsatisfiable");
-    expect(rangeWithin({ start: 0, end: null }, 0)).toBe("unsatisfiable");
   });
 });

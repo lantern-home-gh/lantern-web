@@ -6,10 +6,10 @@
 // photo nothing links goes after a day; photo files without a row and half-written files go after an hour, and a
 // photo being written (files first) stays; a hidden Immich photo's row stays for good, its files gone.
 
-import { utimes, writeFile, readdir, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Temporal, mediaKey } from "@app/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb } from "../db";
 import { fromInstant } from "../db/dates";
 import { photoDirectory, resolvePhotoPath, writePhotoFiles } from "../files/photos";
@@ -243,6 +243,12 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
+// A removal that fails for one photo alone: no file mode stops root, whom tests run as in Docker.
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return { ...fs, rm: vi.fn(fs.rm) };
+});
+
 describe("purgeDeleted", () => {
   it("OPS-1: removes what each rule covers, and keeps what it must", async () => {
     const counts = await purgeDeleted(db, { now });
@@ -370,5 +376,56 @@ describe("purgeDeleted", () => {
     expect(await purgeDeleted(db, { now })).toMatchObject({ strayDirectories: 1 });
     expect(await stat(path.join(photoDirectory(), id)).catch(() => null)).toBeNull();
     expect(await db.photo.findUnique({ where: { id } })).toMatchObject({ hidden: true });
+  });
+
+  // One file that wouldn't go ended the run, so everything after it waited for another night, and the next one too.
+  it("PHO-4: goes on past files it can't remove, and takes them once it can", async () => {
+    const [stuck, free] = [
+      "0190f3a0-0000-7000-8000-0000000000d1",
+      "0190f3a0-0000-7000-8000-0000000000d2",
+    ];
+    for (const id of [stuck, free]) await photo(id, ago({ days: 2 }));
+    const imports = path.join(process.env.APP_DATA_DIR ?? "", "imports");
+    await mkdir(imports, { recursive: true });
+    await writeFile(path.join(imports, `${stuck}.pdf`), "x");
+    await touch(path.join(imports, `${stuck}.pdf`), ago({ days: 2 }));
+    const { rm: remove } =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(rm).mockImplementation((target, options) =>
+      String(target).includes(path.join("photos", stuck))
+        ? Promise.reject(new Error("EBUSY: resource busy"))
+        : remove(target, options),
+    );
+    const there = async (id: string) =>
+      (await stat(path.join(photoDirectory(), id)).catch(() => null)) !== null;
+    // The row goes, and the sweep that follows can't take its files either.
+    expect(await purgeDeleted(db, { now })).toMatchObject({
+      unreferencedPhotos: 2,
+      strayDirectories: 0,
+      importFiles: 1,
+    });
+    expect([await there(stuck), await there(free)]).toEqual([true, false]);
+    vi.mocked(rm).mockImplementation(remove);
+    expect(await purgeDeleted(db, { now })).toMatchObject({ strayDirectories: 1 });
+    expect(await there(stuck)).toBe(false);
+  });
+
+  // A slow removal leaves time for a photo to be written into a folder the sweep had already found old.
+  it("PHO-4: looks at each folder's age as its turn comes, not before the first goes", async () => {
+    const folders = ["e1", "e2"].map((end) => `0190f3a0-0000-7000-8000-0000000000${end}`);
+    for (const id of folders) {
+      await writePhotoFiles(id, [{ key: mediaKey(id, "thumb", "webp"), bytes: new Uint8Array(1) }]);
+      await touch(path.join(photoDirectory(), id), ago({ hours: 2 }));
+    }
+    const { rm: remove } =
+      await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(rm).mockImplementation(async (target, options) => {
+      await remove(target, options);
+      for (const id of folders) {
+        await touch(path.join(photoDirectory(), id), ago({ hours: 0 })).catch(() => undefined);
+      }
+    });
+    expect(await purgeDeleted(db, { now })).toMatchObject({ strayDirectories: 1 });
+    vi.mocked(rm).mockImplementation(remove);
   });
 });

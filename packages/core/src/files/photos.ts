@@ -1,19 +1,36 @@
-// photos.ts: photo files on disk (PHO): `$APP_DATA_DIR/photos/<id>/<key>`, written atomically and readable only by
-// Lantern. pg_dump doesn't include them, so backups copy the data directory too (docs/guide/restore.md).
+// photos.ts: a photo's files: written together, removed together, and found in the store its row names. Backups copy
+// the data directory too, since pg_dump doesn't include them (docs/guide/restore.md).
 
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseMediaKey } from "@app/shared";
-
-/** Directories: the owner reads and writes, its group reads; nobody else. */
-const DIRECTORY_MODE = 0o750;
-/** Files: the owner reads and writes, its group reads. */
-const FILE_MODE = 0o640;
+import type { PhotoStorage } from "../generated/prisma/client";
+import { diskPath, diskStore } from "./disk-store";
+import { photoFolder, photoName, type FileStore } from "./store";
 
 /** A file to store: its media key and its bytes. */
 export interface PhotoFile {
   readonly key: string;
   readonly bytes: Uint8Array;
+}
+
+/**
+ * The store that has a photo's files, from its row. A photo Immich or a linked household has may still have files from
+ * before it was marked so, and those are on the disk.
+ *
+ * @param storage - The row's `storage`. Read it before the row is deleted: nothing else says where the files are.
+ * @param env - The environment.
+ * @returns The store.
+ */
+export function photoStore(
+  storage: PhotoStorage,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): FileStore {
+  switch (storage) {
+    case "local":
+    case "immich":
+    case "linked":
+      return diskStore(env);
+  }
 }
 
 /**
@@ -29,34 +46,22 @@ export function photoDirectory(
 }
 
 /**
- * The path of a photo's file, from its key.
- *
- * SECURITY: the key must parse as `<UUIDv7>.<rendition>.<format>`, and the result must still be inside the photo
- * directory, so no key, however it was made, reaches another file.
+ * The path of a photo's file on this server's disk, from its key.
  *
  * @param key - The media key.
  * @param env - The environment.
  * @returns The absolute path.
- * @throws Error for a key that doesn't parse, or a path outside the directory.
+ * @throws Error for a key that doesn't parse.
  */
 export function resolvePhotoPath(
   key: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  const parsed = parseMediaKey(key);
-  if (parsed === null) throw new Error("Not a media key.");
-  const root = path.resolve(photoDirectory(env));
-  const file = path.resolve(root, parsed.id, key);
-  const relative = path.relative(root, file);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error("Outside the photo directory.");
-  }
-  return file;
+  return diskPath(photoName(key), env);
 }
 
 /**
- * Writes a photo's files. Each is written beside its final name as `.partial` and then renamed, so a reader never
- * sees half a file, and a crash leaves only a `.partial` that the next write replaces.
+ * Writes a photo's files on this server's disk, where every new photo starts. Each is whole or not there.
  *
  * @param id - The photo's id; every key must belong to it.
  * @param files - The renditions.
@@ -75,17 +80,12 @@ export async function writePhotoFiles(
       throw new Error(`${file.key} isn't a key for photo ${id}.`);
     }
   }
-  for (const file of files) {
-    const target = resolvePhotoPath(file.key, env);
-    await mkdir(path.dirname(target), { recursive: true, mode: DIRECTORY_MODE });
-    const partial = `${target}.partial`;
-    await writeFile(partial, file.bytes, { mode: FILE_MODE });
-    await rename(partial, target);
-  }
+  const store = diskStore(env);
+  for (const file of files) await store.write(photoName(file.key), file.bytes);
 }
 
 /**
- * Removes a photo's files, if any.
+ * Removes a photo's files from this server's disk, if any. For a photo that may be elsewhere, ask {@link photoStore}.
  *
  * @param id - The photo's id.
  * @param env - The environment.
@@ -96,7 +96,23 @@ export async function removePhotoFiles(
   id: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<void> {
-  // Through a key, so the id is checked like every other path.
-  const directory = path.dirname(resolvePhotoPath(`${id}.thumb.webp`, env));
-  await rm(directory, { recursive: true, force: true });
+  await diskStore(env).remove(photoFolder(id));
+}
+
+/**
+ * Takes back the files {@link writePhotoFiles} wrote for a photo whose row was then never saved. Never fails, since the
+ * error that led here is the one to tell. The nightly purge takes what's left.
+ *
+ * @param id - The photo's id.
+ * @param env - The environment.
+ *
+ * Side effects: deletes `photos/<id>/` for good.
+ */
+export async function discardPhotoFiles(
+  id: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<void> {
+  await diskStore(env)
+    .discard(photoFolder(id))
+    .catch(() => undefined);
 }

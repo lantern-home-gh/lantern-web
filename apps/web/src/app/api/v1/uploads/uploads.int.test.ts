@@ -3,7 +3,7 @@
 
 // Adults and admins only; an upload being approved can't be declined meanwhile.
 
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createUploadLink, getDb, receiveUpload, uploadFilePath } from "@app/core";
@@ -127,5 +127,20 @@ describe("approving uploads", () => {
     );
     await expect(stat(uploadFilePath(row.file))).rejects.toThrow();
     expect((await decline()).status).toBe(404);
+  });
+
+  // It was declined by then, so a failure sent the adult back to an upload that had left the queue.
+  it("PHO-8: declining succeeds when the file can't be removed", async () => {
+    const id = await upload(new Uint8Array(jpeg));
+    const broken = await mkdtemp(path.join(tmpdir(), "lantern-broken-"));
+    await writeFile(path.join(broken, "uploads"), "");
+    process.env.APP_DATA_DIR = broken;
+    const declined = await call(DECLINE, "POST", `/api/v1/uploads/${id}/decline`, {
+      principal: seed.adult,
+      params: { id },
+    });
+    process.env.APP_DATA_DIR = dataDir;
+    expect(declined.status).toBe(204);
+    expect((await queue()).map((one) => one.id)).not.toContain(id);
   });
 });

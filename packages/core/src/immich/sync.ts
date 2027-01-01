@@ -12,6 +12,7 @@ import type { Db, Tx } from "../db";
 import { fromInstant, toInstant } from "../db/dates";
 import { UnavailableError } from "../errors";
 import { removePhotoFiles } from "../files/photos";
+import { removeAfterCommit } from "../files/removals";
 import type { ImmichAsset, ImmichClient } from "../integrations/immich/client";
 import type { Logger } from "../logger";
 import { freeAlbumName } from "./albums";
@@ -144,7 +145,11 @@ export async function syncImmich(db: Db, options: ImmichSyncOptions): Promise<Im
   await unchooseGone(db, listing.gone, now);
   const { added, left, replaced, soon } = await applyListing(db, listing, now);
   // A photo stored here leaves its files behind, which go once the rows that name them are committed as left.
-  for (const id of [...left, ...replaced]) await removePhotoFiles(id, options.env);
+  await removeAfterCommit(
+    db,
+    "sync-immich",
+    [...left, ...replaced].map((id) => () => removePhotoFiles(id, options.env)),
+  );
   await checkPictures(db, client, listing.wanted);
   await recordOutcome(db, { now, code: null, soon, skippedVideos: listing.skippedVideos });
   return { outcome: "synced", added, left: left.length };

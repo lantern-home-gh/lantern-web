@@ -9,7 +9,7 @@ import { mediaKey, nowInstant, type Temporal } from "@app/shared";
 import { publishChange } from "../changes/notify";
 import type { Db, Tx } from "../db";
 import { fromInstant } from "../db/dates";
-import { removePhotoFiles, writePhotoFiles } from "../files/photos";
+import { discardPhotoFiles, removePhotoFiles, writePhotoFiles } from "../files/photos";
 import { uuidv7 } from "../ids";
 import { makeRenditions } from "../images/process";
 import { sniffImage } from "../images/sniff";
@@ -144,7 +144,7 @@ async function keep(
     await publishChange(tx, ["photo", "album"], [id, photo.albumId]);
     return true;
   });
-  if (!kept) await removePhotoFiles(id, deps.env);
+  if (!kept) await discardPhotoFiles(id, deps.env);
   return kept;
 }
 

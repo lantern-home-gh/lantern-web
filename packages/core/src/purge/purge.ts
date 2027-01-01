@@ -11,7 +11,10 @@ import { purgeArchivedMerchants } from "../budget/merchants";
 import { sweepReceipts } from "../budget/receipts";
 import type { Db } from "../db";
 import { fromInstant } from "../db/dates";
-import { photoDirectory, removePhotoFiles } from "../files/photos";
+import { photoDirectory, photoStore } from "../files/photos";
+import { removeAfterCommit } from "../files/removals";
+import { photoFolder } from "../files/store";
+import type { Photo } from "../generated/prisma/client";
 import { purgeImportReads } from "../meals/import-reads";
 
 /** How long a soft-deleted row is kept: 30 days, in hours, since an instant has no calendar to count days by. */
@@ -20,6 +23,9 @@ const KEEP_DELETED = { hours: 30 * 24 } as const;
 const KEEP_UNREFERENCED = { hours: 24 } as const;
 /** How long files without a row, and half-written files, are kept: a photo is written before its row. */
 const KEEP_STRAY = { hours: 1 } as const;
+
+/** The job this is, for a report of files it couldn't remove. */
+const JOB = "purge-deleted";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -59,23 +65,37 @@ export interface PurgeCounts {
   readonly receipts: number;
 }
 
+/** What's read of a photo before its row goes: nothing says afterwards where its files were. */
+const DROPPED = { id: true, storage: true } as const satisfies Partial<Record<keyof Photo, true>>;
+
 /**
- * Deletes photo rows and their files.
+ * Deletes photo rows and their files. Files that can't be removed stay, and the rest of the purge goes on: the next
+ * nights' sweep finds them without a row.
  *
  * @param db - The database client.
- * @param ids - The photos.
+ * @param photos - The photos, as {@link DROPPED} reads them.
  * @param env - The environment, for the photo directory.
  * @returns How many rows went.
  */
 async function dropPhotos(
   db: Db,
-  ids: readonly string[],
+  photos: readonly Pick<Photo, keyof typeof DROPPED>[],
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<number> {
-  if (ids.length === 0) return 0;
+  if (photos.length === 0) return 0;
   // The rows first: a recipe still pointing at one is unlinked by the foreign key (SET NULL), and the files go after.
-  const { count } = await db.photo.deleteMany({ where: { id: { in: [...ids] } } });
-  for (const id of ids) await removePhotoFiles(id, env);
+  const { count } = await db.photo.deleteMany({
+    where: { id: { in: photos.map(({ id }) => id) } },
+  });
+  await removeAfterCommit(
+    db,
+    JOB,
+    photos.map(
+      ({ id, storage }) =>
+        () =>
+          photoStore(storage, env).remove(photoFolder(id)),
+    ),
+  );
   return count;
 }
 
@@ -117,23 +137,29 @@ async function sweepFiles(
   );
   let strayDirectories = 0;
   let partialFiles = 0;
+  // Each looks at its age as its turn comes: the ones before it can take a while, and a photo may be written meanwhile.
+  const removals: (() => Promise<void>)[] = [];
   for (const name of names) {
     const directory = path.join(root, name);
     if (!known.has(name)) {
-      if (old(await changedAt(directory))) {
+      removals.push(async () => {
+        if (!old(await changedAt(directory))) return;
         await rm(directory, { recursive: true, force: true });
         strayDirectories += 1;
-      }
+      });
       continue;
     }
     for (const file of await readdir(directory).catch(() => [] as string[])) {
       const full = path.join(directory, file);
-      if (file.endsWith(".partial") && old(await changedAt(full))) {
+      if (!file.endsWith(".partial")) continue;
+      removals.push(async () => {
+        if (!old(await changedAt(full))) return;
         await rm(full, { force: true });
         partialFiles += 1;
-      }
+      });
     }
   }
+  await removeAfterCommit(db, JOB, removals);
   return { strayDirectories, partialFiles };
 }
 
@@ -222,26 +248,18 @@ export async function purgeDeleted(
   const budgetMerchants = await purgeArchivedMerchants(db, deletedBefore.lt);
   const ofDeletedRecipes = await db.photo.findMany({
     where: { source: "recipe", recipes: { some: { deletedAt: deletedBefore } } },
-    select: { id: true },
+    select: DROPPED,
   });
-  const recipePhotos = await dropPhotos(
-    db,
-    ofDeletedRecipes.map((photo) => photo.id),
-    env,
-  );
+  const recipePhotos = await dropPhotos(db, ofDeletedRecipes, env);
   const unreferenced = await db.photo.findMany({
     where: {
       source: "recipe",
       recipes: { none: {} },
       createdAt: { lt: fromInstant(now.subtract(KEEP_UNREFERENCED)) },
     },
-    select: { id: true },
+    select: DROPPED,
   });
-  const unreferencedPhotos = await dropPhotos(
-    db,
-    unreferenced.map((photo) => photo.id),
-    env,
-  );
+  const unreferencedPhotos = await dropPhotos(db, unreferenced, env);
   // PHO-1: a picture that no member's avatar, no live routine's step, and no live reward uses goes after a day, as an
   // unused recipe photo does; a deleted routine's steps and a deleted reward lose theirs (SET NULL).
   const unusedPictures = await db.photo.findMany({
@@ -252,13 +270,9 @@ export async function purgeDeleted(
       rewards: { none: { deletedAt: null } },
       createdAt: { lt: fromInstant(now.subtract(KEEP_UNREFERENCED)) },
     },
-    select: { id: true },
+    select: DROPPED,
   });
-  const pictures = await dropPhotos(
-    db,
-    unusedPictures.map((photo) => photo.id),
-    env,
-  );
+  const pictures = await dropPhotos(db, unusedPictures, env);
   // LST-13: a link preview's picture goes a day after its comment does, or its item for good; a deleted comment never
   // comes back, while a deleted item can, with its comments still live.
   const unusedLinkPictures = await db.photo.findMany({
@@ -267,13 +281,9 @@ export async function purgeDeleted(
       commentLinks: { none: { comment: { deletedAt: null } } },
       createdAt: { lt: fromInstant(now.subtract(KEEP_UNREFERENCED)) },
     },
-    select: { id: true },
+    select: DROPPED,
   });
-  const linkPictures = await dropPhotos(
-    db,
-    unusedLinkPictures.map((photo) => photo.id),
-    env,
-  );
+  const linkPictures = await dropPhotos(db, unusedLinkPictures, env);
   // PHO-4: a library photo deleted that long ago goes with its files, except a hidden Immich photo's row: it stays for
   // good, so the photo is still hidden if it comes back to a chosen album (its files went when it was hidden).
   const deletedLibrary = await db.photo.findMany({
@@ -282,13 +292,9 @@ export async function purgeDeleted(
       deletedAt: deletedBefore,
       NOT: { source: "immich", hidden: true },
     },
-    select: { id: true },
+    select: DROPPED,
   });
-  const libraryPhotos = await dropPhotos(
-    db,
-    deletedLibrary.map((photo) => photo.id),
-    env,
-  );
+  const libraryPhotos = await dropPhotos(db, deletedLibrary, env);
   // PHO-5: an album deleted that long ago goes, and its links to photos with it; the photos stay.
   const albums = (await db.album.deleteMany({ where: { deletedAt: deletedBefore } })).count;
   const files = await sweepFiles(db, now, env);

@@ -18,7 +18,7 @@ import { BodyTooLargeError, readCappedBytes } from "../net/read-body";
 import { recordServerError } from "../reports/outbox";
 import { assertRoom, refuseIfFull } from "../storage/limit";
 import { APPROVE_UPLOAD_QUEUE, queueApproval, type SendApproval } from "./decide";
-import { removeUploadFile, uploadFile, writeUploadFile } from "./files";
+import { discardUploadFile, uploadFile, writeUploadFile } from "./files";
 import { liveUploadLink } from "./links";
 
 /** The largest photo a link takes. */
@@ -161,7 +161,7 @@ export async function receiveUpload(
     const row = await db.photoUpload
       .findUnique({ where: { id }, select: { id: true } })
       .catch(() => undefined);
-    if (row === null) await removeUploadFile(file.name, deps.env).catch(() => undefined);
+    if (row === null) await discardUploadFile(file.name, deps.env);
     throw error;
   }
   if (approved) {

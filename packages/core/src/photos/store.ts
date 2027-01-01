@@ -6,7 +6,7 @@
 
 import { mediaKey } from "@app/shared";
 import type { Db } from "../db";
-import { removePhotoFiles, writePhotoFiles } from "../files/photos";
+import { discardPhotoFiles, writePhotoFiles } from "../files/photos";
 import { uuidv7 } from "../ids";
 import { makeRenditions } from "../images/process";
 import { sniffImage } from "../images/sniff";
@@ -130,7 +130,7 @@ export async function storePhoto(
       options.env,
     );
   } catch (error) {
-    await removePhotoFiles(id, options.env).catch(() => undefined);
+    await discardPhotoFiles(id, options.env);
     const { code } = error as NodeJS.ErrnoException;
     if (code === "ENOSPC") {
       throw new PhotoStoreError("disk_full", "The disk is full.", { cause: error });
@@ -166,7 +166,7 @@ export async function storePhoto(
       });
     });
   } catch (error) {
-    await removePhotoFiles(id, options.env).catch(() => undefined);
+    await discardPhotoFiles(id, options.env);
     throw error;
   }
   return photo;

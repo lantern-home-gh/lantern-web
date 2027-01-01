@@ -6,13 +6,12 @@
 // photo is never written down here: each answer is Immich's own (docs/decisions/2164-immich-pictures-live.md).
 
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { Readable } from "node:stream";
 import { parseMediaKey, type MediaFormat } from "@app/shared";
 import type { Db } from "../db";
 import { NotFoundError, UnavailableError } from "../errors";
-import { resolvePhotoPath } from "../files/photos";
+import { photoStore } from "../files/photos";
+import { rangeWithin, type AskedRange, type Part } from "../files/range";
+import { photoName, type FileBody, type FileStore } from "../files/store";
 import type { Photo } from "../generated/prisma/client";
 import { connectedClient, type ImmichDependencies } from "../immich/connection";
 import type { ImmichClient } from "../integrations/immich/client";
@@ -40,13 +39,6 @@ export const KEPT_PHOTO = {
 /** A row, as far as {@link KEPT_PHOTO} reads it. */
 export type KeptPhoto = Pick<Photo, keyof typeof KEPT_PHOTO>;
 
-/**
- * One byte range as a request asks for it, before the picture's size is known: from `start` to `end`, both included
- * (null for the picture's end), or the `last` bytes.
- */
-export type AskedRange =
-  { readonly start: number; readonly end: number | null } | { readonly last: number };
-
 /** What to send of a picture, and to whom. */
 export interface PictureRequest {
   /** The range, or null for all of it. */
@@ -73,7 +65,7 @@ export interface PictureAnswer {
    * The bytes; null for a 416, and for a HEAD about a picture kept elsewhere. A stream that fails partway gives its
    * reader an error, never an early end, which a browser would keep as the whole picture.
    */
-  readonly body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer> | null;
+  readonly body: FileBody | null;
 }
 
 /** A picture found, with nothing of it opened yet. */
@@ -102,7 +94,8 @@ export interface OpenedPicture {
  * @param key - The media key, one the row names.
  * @param deps - What the Immich client depends on; tests replace it.
  * @returns The picture, unopened.
- * @throws NotFoundError for a malformed key or a missing file.
+ * @throws NotFoundError for a malformed key or a missing file; the disk's own error for a file that can't be read,
+ *   unless Immich has the photo too.
  */
 export async function openPicture(
   db: Db,
@@ -115,13 +108,17 @@ export async function openPicture(
   switch (photo.storage) {
     case "local":
     case "linked": {
-      const file = await openFile(key);
-      if (file !== null) return file;
       // Only a sync that listed the photo keeps a checksum, so Immich had this one. A demo photo, or an upload from
       // before #653, is an `immich` row too, but its asset id is made up and no server should be asked about it.
-      if (photo.source !== "immich" || photo.sourceChecksum === null) {
-        throw new NotFoundError("The picture's file is missing.");
-      }
+      const synced = photo.source === "immich" && photo.sourceChecksum !== null;
+      const file = await openStored(photoStore(photo.storage), key).catch((error: unknown) => {
+        // One that can't be read shows from Immich as a lost one does. For any other photo that's a fault of this
+        // server's, and a "not found" would pass it off as a photo that's gone.
+        if (synced && !(error instanceof NotFoundError)) return null;
+        throw error;
+      });
+      if (file !== null) return file;
+      if (!synced) throw new NotFoundError("The picture's file is missing.");
       noteLostFile(db);
       return openFromImmich(db, photo, key, deps);
     }
@@ -131,37 +128,54 @@ export async function openPicture(
 }
 
 /**
- * Finds a picture's file in the data directory.
+ * Finds a picture among the files Lantern keeps.
  *
+ * @param store - Where its row says it is.
  * @param key - The media key.
  * @returns The picture, its file closed until the body is first read; null when there's no such file.
- * @throws NotFoundError for a malformed key.
+ * @throws NotFoundError for a malformed key; the store's own error for a file it can't get at.
  */
-async function openFile(key: string): Promise<OpenedPicture | null> {
+async function openStored(store: FileStore, key: string): Promise<OpenedPicture | null> {
   const parsed = parseMediaKey(key);
   if (parsed === null) throw new NotFoundError("There is no such picture.");
-  const file = resolvePhotoPath(key);
-  const info = await stat(file).catch(() => null);
-  if (!info?.isFile()) return null;
-  const { size } = info;
+  const name = photoName(key);
+  const info = await store.stat(name);
+  if (info === null) return null;
   return {
-    etag: `"${size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
-    answer: ({ range }) =>
-      Promise.resolve(
-        // Streamed from the disk rather than read whole, since a clip may be 100 MB.
-        answerFrom(CONTENT_TYPES[parsed.format], size, range, (part) =>
-          onFirstRead(
-            () => Readable.toWeb(createReadStream(file, part)) as ReadableStream<Uint8Array>,
-          ),
-        ),
-      ),
+    etag: `"${info.version}"`,
+    answer: async ({ range, signal }) => {
+      const read = await store.read(name, { range, signal });
+      // Removed since it was found.
+      if (read === null) throw new NotFoundError("The picture's file is missing.");
+      return answerOf(CONTENT_TYPES[parsed.format], read);
+    },
   };
 }
 
-/** The part of a picture sent: its first and last bytes' offsets, both included. */
-interface Part {
-  readonly start: number;
-  readonly end: number;
+/** A file or clip as its store or server answered for it. The size is null where Immich doesn't give a clip's. */
+type Answered =
+  | { readonly status: 200; readonly size: number | null; readonly body: FileBody }
+  | (Part & { readonly status: 206; readonly size: number; readonly body: FileBody })
+  | { readonly status: 416; readonly size: number | null };
+
+/**
+ * The answer for a picture already answered in HTTP's own terms.
+ *
+ * @param type - Its content type, from the fixed list.
+ * @param read - What came back.
+ * @returns The answer.
+ */
+function answerOf(type: string, read: Answered): PictureAnswer {
+  if (read.status === 206) {
+    return { status: 206, headers: partHeaders(type, read, read.size), body: read.body };
+  }
+  const headers: Record<string, string> = { "Content-Type": type };
+  if (read.status === 416) {
+    if (read.size !== null) headers["Content-Range"] = `bytes */${String(read.size)}`;
+    return { status: 416, headers, body: null };
+  }
+  if (read.size !== null) headers["Content-Length"] = String(read.size);
+  return { status: 200, headers, body: read.body };
 }
 
 /**
@@ -293,18 +307,7 @@ async function clipFrom(
   assetId: string,
   request: PictureRequest,
 ): Promise<PictureAnswer> {
-  const clip = await client.openClip(assetId, request.range, request.signal);
-  const type = CONTENT_TYPES.mp4;
-  if (clip.status === 206) {
-    return { status: 206, headers: partHeaders(type, clip, clip.size), body: clip.body };
-  }
-  const headers: Record<string, string> = { "Content-Type": type };
-  if (clip.status === 416) {
-    if (clip.size !== null) headers["Content-Range"] = `bytes */${String(clip.size)}`;
-    return { status: 416, headers, body: null };
-  }
-  if (clip.size !== null) headers["Content-Length"] = String(clip.size);
-  return { status: 200, headers, body: clip.body };
+  return answerOf(CONTENT_TYPES.mp4, await client.openClip(assetId, request.range, request.signal));
 }
 
 /** Why Immich can't be asked for pictures now, as last logged; null once it has sent one. */
@@ -357,45 +360,4 @@ function noteLostFile(db: Db): void {
   error.name = "MissingPhotoFiles";
   // A report's pattern calls every parameter `:id`; the outbox drops any other without a word.
   void recordServerError(() => db, error, "/api/v1/media/:id");
-}
-
-/**
- * The bytes a range covers in a picture of a known size, as RFC 9110 (Section 14.1.2) reads it: an end past the
- * picture's is cut to it, and more last bytes than it has are all of it.
- *
- * @param asked - The range asked for.
- * @param size - The picture's size in bytes.
- * @returns Its first and last bytes' offsets, both included; `unsatisfiable` for a range wholly past the end (a 416).
- */
-export function rangeWithin(asked: AskedRange, size: number): Part | "unsatisfiable" {
-  if ("last" in asked) {
-    if (asked.last === 0 || size === 0) return "unsatisfiable";
-    return { start: Math.max(0, size - asked.last), end: size - 1 };
-  }
-  if (asked.start >= size) return "unsatisfiable";
-  return { start: asked.start, end: Math.min(asked.end ?? size - 1, size - 1) };
-}
-
-/**
- * A stream that opens its source only once it's read. Next.js drops the body of an answer to a HEAD, or to a browser
- * that has left, without reading or cancelling it, and a file opened by then would stay open until the process stops.
- *
- * @param open - Opens the source.
- * @returns The stream; cancelling it closes the source, if it was opened.
- */
-function onFirstRead(open: () => ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-  return new ReadableStream<Uint8Array>(
-    {
-      pull: async (controller) => {
-        reader ??= open().getReader();
-        const { done, value } = await reader.read();
-        if (done) controller.close();
-        else controller.enqueue(value);
-      },
-      cancel: (reason) => reader?.cancel(reason),
-    },
-    // Nothing ahead of a read: the usual mark of one chunk would open the source as the stream is made.
-    { highWaterMark: 0 },
-  );
 }
