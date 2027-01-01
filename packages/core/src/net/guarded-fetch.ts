@@ -283,7 +283,8 @@ function requestOnce(
     });
   };
   const headers = new Headers(init.headers);
-  headers.set("Accept-Encoding", "gzip, deflate, br");
+  // A caller's own stands: a byte range (an Immich clip's) is true only of a body sent as it is.
+  if (!headers.has("accept-encoding")) headers.set("Accept-Encoding", "gzip, deflate, br");
   // A length rather than chunked encoding, which not every push service takes.
   if (typeof body === "string" || body instanceof Uint8Array) {
     headers.set("Content-Length", String(Buffer.byteLength(body)));

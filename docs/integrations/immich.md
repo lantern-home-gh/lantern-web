@@ -2,7 +2,7 @@
 
 Immich is a self-hosted photo library. Lantern reads chosen albums from it with an API key (PHO-1; SPEC Section 9, "API key; read-only album access"): it lists the albums, then each linked album's photos and their images. It writes to Immich only to put a relative's approved upload in the album chosen for uploads (PHO-8, below). The connection is off until an admin enters a server address and a key (`PUT /api/v1/integrations/immich`, #603), and the worker's sync (#604) is the only caller after that, besides the album chooser.
 
-Verified on 2026-10-22 (and the video calls on 2026-10-25, at `v2.0.0`, `v3.3.5`, and `main`) against Immich's OpenAPI document, which its documentation publishes as the API reference (`docs.immich.app/api` points to `api.immich.app`, generated from `open-api/immich-openapi-specs.json` in `github.com/immich-app/immich`), read at the tags `v2.0.0`, `v3.0.0`, and `v3.3.5` (the latest release, 2026-10-21), and the release list on GitHub.
+Verified on 2026-10-22 (and the video calls on 2026-10-25, at `v2.0.0`, `v3.3.5`, and `main`) against Immich's OpenAPI document, which its documentation publishes as the API reference (`docs.immich.app/api` points to `api.immich.app`, generated from `open-api/immich-openapi-specs.json` in `github.com/immich-app/immich`), read at the tags `v2.0.0`, `v3.0.0`, and `v3.3.5` (the latest release, 2026-10-21), and the release list on GitHub. The live pictures, ranges, permissions, and sizes (#2162) were checked on 2027-01-01 in Immich's own source at `v2.0.0` and `v3.3.5`.
 
 ## Versions
 
@@ -36,15 +36,15 @@ For approved uploads (PHO-8), a key that should take them also needs:
 |`albumAsset.create`|`PUT /albums/{id}/assets`|
 |`asset.update`|`PUT /assets/{id}`, the relative's note as the description|
 
-A missing or wrong key is 401; a key without a permission is 403. Lantern answers both as `immich_unauthorized`.
+A missing or wrong key is 401; a key without a permission is 403 (`Missing required permission: asset.view`), whatever it asks for, since Immich checks permissions before it looks anything up. Lantern answers both as `immich_unauthorized`.
 
 ## Connecting
 
-The connection is the one `immich_server` row: the address, the key encrypted with `crypto.ts` (never sent back, audited, or exported), the server's version, and the sync's state. Saving it tests it first, with `GET /server/version` and then `GET /albums`, the first call that needs the key; a failure is a 422 with the code below. Saving without a key keeps the stored one only for an address on the same origin (scheme, host, and port), so the key never goes to another server this way either. Each linked album is a Lantern album with `immich_album_id` (`docs/decisions/603-immich-connect.md`).
+The connection is the one `immich_server` row: the address, the key encrypted with `crypto.ts` (never sent back, audited, or exported), the server's version, and the sync's state. Saving it tests it first, with `GET /server/version`, then `GET /albums`, the first call that needs the key, and then an album cover's thumbnail, since a key without `asset.view` lists every photo and shows none. Up to three covers are tried when one fails by itself, as a cover whose file Immich 2.0 lost does (a 500). A failure is a 422 with the code below. A cover Immich answers as not found (trashed, or its thumbnail not made yet) passes, because the key was let through. With no cover to ask for (no albums, or only empty ones), Lantern asks for a made-up asset id: a 403 still refuses the key, and any other answer lets the connection be made. Saving without a key keeps the stored one only for an address on the same origin (scheme, host, and port), so the key never goes to another server this way either. Each linked album is a Lantern album with `immich_album_id` (`docs/decisions/603-immich-connect.md`).
 
 ## Address
 
-The API is under `/api` on the server (the document's `servers` entry), for example `http://immich.local:2283/api`. An admin may enter the address with or without `/api`; Lantern adds it when missing (`immichApiBase`). The address is trusted: an admin enters it, and it is usually on the household's own network (SPEC Section 10), so it doesn't go through the SSRF guard. Redirects are followed only on the same host (a proxy's move to HTTPS), at most three, so the key never goes to another server.
+The API is under `/api` on the server (the document's `servers` entry), for example `http://immich.local:2283/api`. An admin may enter the address with or without `/api`; Lantern adds it when missing (`immichApiBase`). On a self-hosted install the address is trusted: an admin enters it, and it is usually on the household's own network (SPEC Section 10). On a hosted one (`APP_PLAN` set) it goes through the SSRF guard (`serviceFetch`, `docs/decisions/1759-hosted-services-guarded.md`). Redirects are followed only on the same host (a proxy's move to HTTPS), at most three and never from HTTPS back to HTTP, so the key goes neither to another server nor in the clear.
 
 ## Calls
 
@@ -81,6 +81,9 @@ One album's photos, a page at a time (`size` 500 of the allowed 1 to 1000), with
 |`checksum`|base64 SHA-1|yes, to notice a replaced file|
 |`originalMimeType`|string|yes|
 |`updatedAt`|date-time|yes|
+|`thumbhash`|base64 string or null|whether Immich has made the preview and thumbnail (`hasPreview`); until then both are a 404|
+|`width`, `height`|integers or null, from 2.5|yes, the size as it's seen|
+|`exifInfo.exifImageWidth`, `exifImageHeight`, `orientation`|numbers and a string, or null|the size where the two above are missing: the file's own, swapped for an orientation of 5 to 8|
 |`isTrashed`|boolean|trashed ones are skipped|
 |`visibility`|`timeline`, `archive`, `hidden`, `locked`|`hidden` (a live photo's video part) and `locked` (the locked folder) are skipped|
 
@@ -88,7 +91,7 @@ Trashed photos aren't returned unless `withDeleted` asks for them, which Lantern
 
 ### `GET /assets/{id}/thumbnail?size=preview`
 
-Immich's preview rendition (by default 1440 px on the long side, JPEG), as bytes (`application/octet-stream` in the document; the real type is in `content-type`). `size` is also `thumbnail` (250 px) or `fullsize`, which may redirect to the original.
+Immich's preview rendition (by default 1440 px on the long side, JPEG), as bytes (`application/octet-stream` in the document; the real type is in `content-type`). `size` is also `thumbnail` (250 px, WebP by default) or `fullsize`, which may redirect to the original, so Lantern never asks for it. Immich makes both without the photo's metadata, its location included. A photo it hasn't made them of yet is a plain 404.
 
 ### `GET /assets/{id}/original`
 
@@ -96,7 +99,17 @@ The file as it was uploaded: JPEG, HEIC, PNG, or a camera's raw format.
 
 ### `GET /assets/{id}/video/playback`
 
-A video's encoding for playback (operation `playAssetVideo`, `asset.view`, `application/octet-stream` in the document): Immich's transcode, H.264 in MP4 by default, or the original when Immich judged it playable as it is. Lantern keeps this, never `/original`, since an iPhone's HEVC or a camera's own format may not play in a display's browser. A video's `thumbnail?size=preview` is a still from it, which Lantern renders as the clip's poster. The same in 2.0, 3.0, and 3.3.5.
+A video's encoding for playback (operation `playAssetVideo`, `asset.view`, `application/octet-stream` in the document): Immich's transcode, H.264 in MP4 by default, or the original when Immich judged it playable as it is. Lantern keeps this, never `/original`, since an iPhone's HEVC or a camera's own format may not play in a display's browser. A video's `thumbnail?size=preview` is a still from it, which Lantern renders as the clip's poster. The same in 2.0, 3.0, and 3.3.5. It answers byte ranges as any file Immich sends does (Express's `sendFile`): a 206 with `Content-Range`. Past the end, Immich turns Express's 416 into an error of its own, a 500 in 2.0.0 and a 404 in 3.3.5, but leaves `Content-Range: bytes */<size>` on it, so Lantern reads that header as a 416.
+
+### Live pictures and clips
+
+`openStill` and `openClip` (`packages/core/src/integrations/immich/live.ts`, #2162) read one picture or clip as a screen asks for it, for the media route to pass on (#2164). Nothing calls them yet but the connection test.
+
+- A still is read whole, up to 15 MB, and its type comes from its first bytes (JPEG, PNG, GIF, WebP, or AVIF), never from Immich's `content-type`. Anything else is `immich_bad_response`.
+- A clip is a stream of the range asked for, written again from its numbers. The answer's `Content-Range` must be that range, or a shorter part of it from the same start. An answer that ignores the range comes back as the whole clip. It must be a video type, start with an MP4 `ftyp` box when it holds the clip's start, and be within 100 MB, and it's passed on as `video/mp4`. A clip cut short ends in an error, never normally, so no browser keeps half of one.
+- Both ask for `Accept-Encoding: identity`, which the guarded fetch keeps, since a range of a compressed body is a range of something else.
+- Eight stills and sixteen clips are open at once in a process; the next waits up to 10 seconds. Immich has 10 seconds to begin its answer. A clip's next bytes have 20 seconds once the browser asks for them, and a paused player can wait as long as it likes. When Immich doesn't begin an answer, or can't be reached, the next calls fail at once for 10 seconds, or until another call is answered.
+- When the browser leaves (the caller's signal), the call throws the signal's own reason rather than an Immich code, and Immich's connection is closed.
 
 ## Uploads (PHO-8)
 
@@ -125,7 +138,9 @@ Short videos (PHO-7, #936) are off until an admin turns them on in Settings → 
 |What|Limit|
 |---|---|
 |A JSON answer|16 MB, 15 seconds|
-|An image|30 MB (`MAX_PHOTO_BYTES`), 60 seconds|
+|A live still|15 MB (`MAX_STILL_BYTES`), 10 seconds to begin and 20 for the body|
+|A live clip|100 MB (`MAX_CLIP_BYTES`), 10 seconds to begin and 20 for each next piece|
+|An image the sync downloads|30 MB (`MAX_PHOTO_BYTES`), 60 seconds|
 |A video's playback|100 MB (`MAX_CLIP_BYTES`), 120 seconds|
 
 Every failure is an `UnavailableError` (502 from a route) with one of these codes:
@@ -136,7 +151,7 @@ Every failure is an `UnavailableError` (502 from a route) with one of these code
 |`immich_unauthorized`|401 or 403|
 |`immich_not_found`|404 for an album or a photo, or a 400 whose message is `Not found or no <permission> access`, such as an album deleted in Immich|
 |`immich_unsupported`|a server older than 2.0|
-|`immich_bad_response`|a 404 for the version or the album list, which every Immich answers, so the address is something else's (a mistyped name that wildcard DNS sends to a proxy, #2100); any other status, a redirect to another host, an answer over its limit, or one that doesn't parse|
+|`immich_bad_response`|a 404 for the version or the album list, which every Immich answers, so the address is something else's (a mistyped name that wildcard DNS sends to a proxy, #2100); any other status, a redirect to another host or from HTTPS to HTTP, an answer over its limit, or one that doesn't parse|
 
 Immich's access checks answer a record that doesn't exist, or that the key may not see, with **400** `{"message": "Not found or no album.read access"}` (or `asset.view` for a preview), not 404; only `GET /assets/{id}/original` answers a plain 404. Seen on 3.3.5 (below), so Lantern reads that message as `immich_not_found`.
 
@@ -146,4 +161,4 @@ On 2026-10-22 the client ran against Immich 3.3.5 in a throwaway local Docker st
 
 ## Tests
 
-Tests call the client against `fakeImmich` (`packages/core/src/integrations/immich/test-support.ts`), a fake Immich in the test process that answers both search forms by its version; nothing reaches a real server.
+Tests call the client against `fakeImmich` (`packages/core/src/integrations/immich/test-support.ts`), a fake Immich in the test process that answers both search forms by its version, each rendition, byte ranges, and a key without a permission, and can stall before or during an answer and count the ones closed; nothing reaches a real server.

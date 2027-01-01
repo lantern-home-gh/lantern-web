@@ -1,14 +1,18 @@
-// client.ts: Immich's API, read only: the server's version, the albums the key can see, an album's photos, and a
-// photo's image. Used by the connection test and the sync job (docs/integrations/immich.md).
+// client.ts: Immich's API: the server's version, the albums the key can see, an album's photos, a photo's image, and
+// an approved upload. Used by the connection test and the sync job (docs/integrations/immich.md).
 
-// Immich's address is trusted, unlike a calendar link: an admin enters it, and it is usually on the household's own
-// network (SPEC Section 10), so it skips the SSRF guard. The key goes only to that host.
+// On a self-hosted install Immich's address is trusted, unlike a calendar link: an admin enters it, and it is usually
+// on the household's own network (SPEC Section 10). On a hosted one it goes through the SSRF guard (`serviceFetch`).
+// The key goes only to that host. Pictures read as a screen asks for them are in live.ts.
 
 import { MAX_PHOTO_BYTES, Temporal, type ImmichErrorCode } from "@app/shared";
 import * as z from "zod";
-import { UnavailableError } from "../../errors";
 import { serviceFetch } from "../../net/guarded-fetch";
 import { BodyTooLargeError, decodeText, readCappedBytes } from "../../net/read-body";
+import { failure, NoAnswerError } from "./failure";
+import { liveCalls, MAX_CLIP_BYTES, sharedGate, type LiveCalls, type LiveGate } from "./live";
+
+export { MAX_CLIP_BYTES };
 
 /** The oldest major version supported: 2.0 was Immich's first stable release. */
 const MIN_MAJOR = 2;
@@ -35,7 +39,6 @@ const JSON_LIMIT: Limit = { bytes: 16 * 1024 * 1024, ms: 15_000 };
 const IMAGE_LIMIT: Limit = { bytes: MAX_PHOTO_BYTES, ms: 60_000 };
 
 /** The largest clip kept (PHO-7), and how long its download may take. */
-export const MAX_CLIP_BYTES = 100 * 1024 * 1024;
 const CLIP_LIMIT: Limit = { bytes: MAX_CLIP_BYTES, ms: 120_000 };
 
 /**
@@ -56,6 +59,10 @@ interface CallInit {
   readonly auth?: boolean;
   /** A call that names no album or photo: a 404 means the address isn't Immich's, not that a record is gone (#2100). */
   readonly everyServer?: boolean;
+  /** Headers besides the client's own, or in place of its `accept`. */
+  readonly headers?: Readonly<Record<string, string>>;
+  /** Whether an answer besides a 2xx is one to return rather than a failure. */
+  readonly accepts?: (response: Response) => boolean;
 }
 
 /** Where Lantern reaches an Immich server, and the key it uses. */
@@ -68,6 +75,8 @@ export interface ImmichConnection {
 export interface ImmichOptions {
   /** The fetch to use; tests pass `fakeImmich`'s. */
   readonly fetch?: typeof fetch;
+  /** The limits on live pictures; the server's shared gate by default. */
+  readonly gate?: LiveGate;
 }
 
 /** The server's release. */
@@ -101,10 +110,13 @@ export interface ImmichAsset {
   /** The original file's SHA-1, base64: a new one means the file was replaced. */
   readonly checksum: string;
   readonly mimeType: string | null;
-  /** The original's size in bytes, and its width and height in pixels, as Immich read them; null when it didn't. */
+  /** The original's size in bytes; null when Immich didn't read it. */
   readonly fileSize: number | null;
+  /** Its width and height in pixels as it's seen, turned upright; null when Immich didn't read them. */
   readonly width: number | null;
   readonly height: number | null;
+  /** Whether Immich has made its preview and thumbnail; until then it answers a 404 for both. */
+  readonly hasPreview: boolean;
   readonly updatedAt: Temporal.Instant;
 }
 
@@ -126,8 +138,11 @@ export interface ImmichUpload {
   readonly deviceAssetId: string;
 }
 
-/** The calls Lantern makes: reading the chosen albums, and writing only an approved upload (PHO-8). */
-export interface ImmichClient {
+/**
+ * The calls Lantern makes: reading the chosen albums, reading one picture or clip as a screen asks for it
+ * ({@link LiveCalls}), and writing only an approved upload (PHO-8).
+ */
+export interface ImmichClient extends LiveCalls {
   /** The server's version; below 2.0 it throws `immich_unsupported`. Needs no key. */
   version(): Promise<ImmichVersion>;
   /** The albums the key's user owns or that are shared with them. */
@@ -188,12 +203,18 @@ const assetSchema = z.object({
   updatedAt: instant,
   isTrashed: z.boolean(),
   visibility: z.string(),
+  // Made with the preview and thumbnail.
+  thumbhash: z.string().nullish(),
+  // As the photo is seen; absent before 2.5.
+  width: z.number().nullish(),
+  height: z.number().nullish(),
   exifInfo: z
     .object({
       description: z.string().nullish(),
       fileSizeInByte: z.number().nullish(),
       exifImageWidth: z.number().nullish(),
       exifImageHeight: z.number().nullish(),
+      orientation: z.string().nullish(),
     })
     .nullish(),
 });
@@ -236,21 +257,15 @@ export function createImmichClient(
   let knownVersion: Promise<ImmichVersion> | undefined;
 
   /**
-   * One call, following redirects only on the same host.
+   * Sends one call, following redirects only on the same host.
    *
    * @param path - The path under `/api`, with its query.
-   * @param init - The method and body.
-   * @param limit - The answer's size and time limits.
-   * @returns The successful response's bytes and type.
+   * @param init - The method, headers, and body.
+   * @param signal - Ends the call, and its answer's body after it.
+   * @returns The successful response, its body unread.
    */
-  async function call(
-    path: string,
-    init: CallInit,
-    limit: Limit,
-  ): Promise<{ bytes: Uint8Array; contentType: string | null }> {
-    const signal = AbortSignal.timeout(limit.ms);
+  async function send(path: string, init: CallInit, signal: AbortSignal): Promise<Response> {
     let url = new URL(`${base}${path}`);
-    const { hostname } = url;
     for (let hop = 0; ; hop += 1) {
       let response: Response;
       try {
@@ -262,34 +277,51 @@ export function createImmichClient(
           signal,
           headers: {
             accept: "application/json, image/*",
+            ...init.headers,
             ...(init.auth === false ? {} : { "x-api-key": connection.apiKey }),
             ...(init.body === undefined ? {} : { "content-type": "application/json" }),
           },
           body: init.form ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
         });
       } catch {
-        throw failure("immich_unreachable");
+        throw new NoAnswerError();
       }
       const location = response.headers.get("location");
       if (response.status >= 300 && response.status < 400 && location !== null) {
-        const next = new URL(location, url);
-        if (next.hostname !== hostname || hop >= MAX_REDIRECTS) {
-          throw failure("immich_bad_response");
-        }
+        discard(response);
+        const next = redirectTarget(location, url);
+        if (next === null || hop >= MAX_REDIRECTS) throw failure("immich_bad_response");
         url = next;
         continue;
       }
-      if (!response.ok) throw failure(await codeForFailure(response, init.everyServer === true));
-      try {
-        return {
-          bytes: await readCappedBytes(response, limit.bytes),
-          contentType: response.headers.get("content-type"),
-        };
-      } catch (error) {
-        if (!(error instanceof BodyTooLargeError)) throw failure("immich_unreachable");
-        // The cause tells the sync that the file is too large, rather than any other bad answer.
-        throw Object.assign(failure("immich_bad_response"), { cause: error });
-      }
+      if (response.ok || init.accepts?.(response) === true) return response;
+      throw failure(await codeForFailure(response, init.everyServer === true));
+    }
+  }
+
+  /**
+   * One call, its answer read whole.
+   *
+   * @param path - The path under `/api`, with its query.
+   * @param init - The method and body.
+   * @param limit - The answer's size and time limits.
+   * @returns The successful response's bytes and type.
+   */
+  async function call(
+    path: string,
+    init: CallInit,
+    limit: Limit,
+  ): Promise<{ bytes: Uint8Array; contentType: string | null }> {
+    const response = await send(path, init, AbortSignal.timeout(limit.ms));
+    try {
+      return {
+        bytes: await readCappedBytes(response, limit.bytes),
+        contentType: response.headers.get("content-type"),
+      };
+    } catch (error) {
+      if (!(error instanceof BodyTooLargeError)) throw failure("immich_unreachable");
+      // The cause tells the sync that the file is too large, rather than any other bad answer.
+      throw Object.assign(failure("immich_bad_response"), { cause: error });
     }
   }
 
@@ -321,6 +353,8 @@ export function createImmichClient(
   };
 
   return {
+    ...liveCalls(send, options.gate ?? sharedGate(base)),
+
     version,
 
     albums: async () =>
@@ -488,6 +522,11 @@ export function durationMsOf(duration: number | string | null | undefined): numb
  */
 function toAsset(asset: z.output<typeof assetSchema>): ImmichAsset {
   const caption = asset.exifInfo?.description?.trim() ?? "";
+  // Immich's EXIF sizes are the file's own, before its orientation turns it: 5 to 8 are quarter turns.
+  const exif = [asset.exifInfo?.exifImageWidth ?? null, asset.exifInfo?.exifImageHeight ?? null];
+  if (/^[5-8]$/.test(asset.exifInfo?.orientation ?? "")) exif.reverse();
+  const [exifWidth = null, exifHeight = null] = exif;
+  const sized = (asset.width ?? 0) > 0 && (asset.height ?? 0) > 0;
   return {
     id: asset.id,
     kind: asset.type === "VIDEO" ? "video" : "image",
@@ -497,14 +536,38 @@ function toAsset(asset: z.output<typeof assetSchema>): ImmichAsset {
     checksum: asset.checksum,
     mimeType: asset.originalMimeType ?? null,
     fileSize: asset.exifInfo?.fileSizeInByte ?? null,
-    width: asset.exifInfo?.exifImageWidth ?? null,
-    height: asset.exifInfo?.exifImageHeight ?? null,
+    width: sized ? (asset.width ?? null) : exifWidth,
+    height: sized ? (asset.height ?? null) : exifHeight,
+    hasPreview: (asset.thumbhash ?? null) !== null,
     updatedAt: asset.updatedAt,
   };
 }
 
 /**
- * The code for a failed answer.
+ * Lets go of an answer that won't be read: an unread body keeps its connection open.
+ *
+ * @param response - The answer.
+ */
+function discard(response: Response): void {
+  void response.body?.cancel().catch(() => undefined);
+}
+
+/**
+ * Where a redirect may lead with the key: the same host, over HTTPS or the protocol it came by, so a proxy's move to
+ * HTTPS is followed and one that would send the key in the clear isn't.
+ *
+ * @param location - The redirect's address.
+ * @param from - The address that answered it.
+ * @returns The next address, or null to refuse it.
+ */
+function redirectTarget(location: string, from: URL): URL | null {
+  const next = URL.parse(location, from.href);
+  if (next?.hostname !== from.hostname) return null;
+  return next.protocol === "https:" || next.protocol === from.protocol ? next : null;
+}
+
+/**
+ * The code for a failed answer, whose body is let go.
  *
  * @param response - The answer; a 400's body is read for Immich's not-found message.
  * @param everyServer - Whether every Immich answers the call, so a 404 comes from something else at the address, such
@@ -513,6 +576,7 @@ function toAsset(asset: z.output<typeof assetSchema>): ImmichAsset {
  */
 async function codeForFailure(response: Response, everyServer: boolean): Promise<ImmichErrorCode> {
   const { status } = response;
+  if (status !== 400) discard(response);
   if (status === 401 || status === 403) return "immich_unauthorized";
   if (status === 404) return everyServer ? "immich_bad_response" : "immich_not_found";
   if (status >= 500) return "immich_unreachable";
@@ -528,22 +592,4 @@ async function codeForFailure(response: Response, everyServer: boolean): Promise
     }
   }
   return "immich_bad_response";
-}
-
-const MESSAGES: Record<ImmichErrorCode, string> = {
-  immich_unreachable: "Immich can't be reached.",
-  immich_unauthorized: "Immich refused the API key, or the key lacks a permission Lantern needs.",
-  immich_not_found: "Immich doesn't have that album or photo any more.",
-  immich_unsupported: "This Immich server is older than 2.0, which Lantern needs.",
-  immich_bad_response: "Immich answered in a way Lantern doesn't understand.",
-};
-
-/**
- * The error for a code.
- *
- * @param code - Why the call failed.
- * @returns The error to throw.
- */
-function failure(code: ImmichErrorCode): UnavailableError {
-  return new UnavailableError(MESSAGES[code], code);
 }

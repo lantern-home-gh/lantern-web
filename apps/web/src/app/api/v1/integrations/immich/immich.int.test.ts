@@ -120,6 +120,25 @@ describe("/api/v1/integrations/immich", () => {
     const wrongAddress = await asAdmin(PUT, "PUT", { address: served.address, apiKey: KEY });
     expect(wrongAddress).toMatchObject({ status: 422, json: { code: "immich_bad_response" } });
     immich.state.fail = null;
+    // A key that lists albums but may not show a picture, whether or not there is one to ask for.
+    immich.state.lacks = ["asset.view"];
+    const blind = { status: 422, json: { code: "immich_unauthorized" } };
+    expect(await asAdmin(PUT, "PUT", { address: served.address, apiKey: KEY })).toMatchObject(
+      blind,
+    );
+    immich.state.assets = [{ id: "cover", albumIds: [CAMPING] }];
+    expect(await asAdmin(PUT, "PUT", { address: served.address, apiKey: KEY })).toMatchObject(
+      blind,
+    );
+    expect(immich.state.requests.at(-1)?.path).toBe("/assets/cover/thumbnail?size=thumbnail");
+    immich.state.lacks = [];
+    // A cover that comes back as anything but a picture.
+    immich.state.assets = [
+      { id: "cover", albumIds: [CAMPING], thumbnail: new TextEncoder().encode("<html>") },
+    ];
+    const odd = await asAdmin(PUT, "PUT", { address: served.address, apiKey: KEY });
+    expect(odd).toMatchObject({ status: 422, json: { code: "immich_bad_response" } });
+    immich.state.assets = [];
     const keyless = await asAdmin(PUT, "PUT", { address: served.address });
     expect(keyless).toMatchObject({ status: 422, json: { code: "api_key_required" } });
     const notHttp = await asAdmin(PUT, "PUT", { address: "ftp://immich.local", apiKey: KEY });
@@ -151,23 +170,47 @@ describe("/api/v1/integrations/immich", () => {
     const row = await db.immichServer.findFirstOrThrow();
     expect(row.apiKeyEncrypted).toMatch(/^v1\./);
     expect(row.apiKeyEncrypted).not.toContain(KEY);
-    // The version needs no key; the albums are what test it.
-    expect(immich.state.requests.slice(-2)).toMatchObject([
+    // The version needs no key; the albums are what test it. The one album is empty, so the picture asked for is one
+    // that doesn't exist, which Immich answers as not found to a key that may show pictures.
+    expect(immich.state.requests.slice(-3)).toMatchObject([
       { path: "/server/version", keyed: false },
       { path: "/albums", keyed: true },
+      {
+        path: expect.stringMatching(
+          /^\/assets\/[0-9a-f-]{36}\/thumbnail\?size=thumbnail$/,
+        ) as string,
+        keyed: true,
+      },
     ]);
 
-    // Without a key, the stored one is tested against the new address and kept.
+    // Without a key, the stored one is tested against the new address and kept. Immich has yet to make the album's cover,
+    // which says nothing against the key.
+    immich.state.assets = [{ id: "cover", albumIds: [CAMPING], hasPreview: false }];
     const moved = await asAdmin(PUT, "PUT", { address: served.address });
     expect(immichConnectionResponseSchema.parse(moved.json).connection?.address).toBe(
       served.address,
     );
-    expect(immich.state.requests.at(-1)).toMatchObject({ path: "/albums", keyed: true });
+    expect(immich.state.requests.at(-1)).toMatchObject({
+      path: "/assets/cover/thumbnail?size=thumbnail",
+      keyed: true,
+    });
     expect(await db.immichServer.count()).toBe(1);
     expect(immichConnectionResponseSchema.parse((await asAdmin(GET, "GET")).json)).toEqual(
       moved.json,
     );
     expect((await noticeNumber(seed, before + 2)).entities).toEqual(["immich"]);
+
+    // One cover whose file Immich lost, which 2.0 answers with a 500, doesn't keep a good key out.
+    const { albums, assets } = immich.state;
+    immich.state.albums = [{ id: "broken", name: "Broken" }, ...albums];
+    immich.state.assets = [
+      { id: "lost", albumIds: ["broken"] },
+      { id: "cover", albumIds: [CAMPING] },
+    ];
+    immich.state.fail = { path: "/assets/lost", status: 500 };
+    expect((await asAdmin(PUT, "PUT", { address: served.address })).status).toBe(200);
+    expect(immich.state.requests.at(-1)?.path).toBe("/assets/cover/thumbnail?size=thumbnail");
+    Object.assign(immich.state, { albums, assets, fail: null });
   });
 
   it("PHO-1: never sends the stored key to another origin", async () => {
@@ -242,6 +285,7 @@ describe("/api/v1/integrations/immich", () => {
     expect(JSON.stringify(seed.notices)).not.toContain(KEY);
     const audits = await db.auditLog.findMany({ where: { action: { startsWith: "immich." } } });
     expect(audits.map((entry) => entry.action).sort()).toEqual([
+      "immich.connect",
       "immich.connect",
       "immich.connect",
       "immich.disconnect",

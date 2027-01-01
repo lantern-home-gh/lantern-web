@@ -115,7 +115,12 @@ const instantOf = (date: Date | null) => (date === null ? null : toInstant(date)
  * @returns Their paths.
  */
 const imageRequests = () =>
-  immich.state.requests.filter((request) => request.path.startsWith("/assets/"));
+  immich.state.requests.filter(
+    (request) =>
+      request.path.startsWith("/assets/") &&
+      // Connecting asks for one thumbnail, to check the key, and the sync for none.
+      !request.path.endsWith("?size=thumbnail"),
+  );
 
 beforeAll(async () => {
   await db.household.create({ data: { name: "Rivera", timezone: "Europe/London" } });

@@ -157,6 +157,34 @@ describe("the Immich client", () => {
     expect(searches()).toBe(102);
   });
 
+  // EXIF gives the file's own size, which for a phone held upright is on its side; the viewer draws by these.
+  it("PHO-4: gives a photo's size as it's seen, and whether Immich has made its preview", async () => {
+    const immich = fakeImmich({
+      assets: [
+        { id: "upright", albumIds: [ALBUM], width: 4032, height: 3024, orientation: "6" },
+        { id: "flat", albumIds: [ALBUM], width: 4032, height: 3024, orientation: "3" },
+        { id: "new", albumIds: [ALBUM], hasPreview: false },
+      ],
+    });
+    // 2.0 gives only the EXIF's size; from 2.5 the photo's own comes too.
+    for (const version of [
+      { major: 2, minor: 0, patch: 0 },
+      { major: 3, minor: 3, patch: 5 },
+    ]) {
+      immich.state.version = version;
+      const found = await createImmichClient(CONNECTION, { fetch: immich.fetch }).albumAssets(
+        ALBUM,
+      );
+      expect(
+        found.map(({ id, width, height, hasPreview }) => ({ id, width, height, hasPreview })),
+      ).toEqual([
+        { id: "upright", width: 3024, height: 4032, hasPreview: true },
+        { id: "flat", width: 4032, height: 3024, hasPreview: true },
+        { id: "new", width: null, height: null, hasPreview: false },
+      ]);
+    }
+  });
+
   it("PHO-1: fetches a photo's preview and original, and answers one Immich lost as not found", async () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const immich = fakeImmich({

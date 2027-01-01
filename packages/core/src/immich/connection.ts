@@ -19,9 +19,11 @@ import { NotFoundError, UnavailableError, ValidationFailedError } from "../error
 import { removePhotoFiles } from "../files/photos";
 import {
   createImmichClient,
+  type ImmichAlbum,
   type ImmichClient,
   type ImmichVersion,
 } from "../integrations/immich/client";
+import { LiveGate } from "../integrations/immich/live";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
 import { leaveUnlinkedPhotos, lockConnection } from "./leave";
@@ -256,12 +258,47 @@ async function storedKey(db: Db, key: Buffer, address: string): Promise<string |
 }
 
 /**
+ * Checks that a key may show pictures (`asset.view`), by asking for an album cover's thumbnail. A key without it
+ * lists every album and photo, so Lantern would look connected while each picture failed. Up to three covers are
+ * tried, since one whose file Immich lost fails by itself and says nothing against the key.
+ *
+ * With no cover to ask for, as in a new Immich or one with only empty albums, it asks for a photo that doesn't exist:
+ * Immich checks the key's permissions before it looks for the photo, so a 403 still refuses the key, and anything else
+ * lets the connection be made, since there is no picture to show yet.
+ *
+ * @param client - The client to test.
+ * @param albums - The albums the key sees.
+ * @throws UnavailableError `immich_unauthorized` for a key that may not; with covers, the last one's code when each
+ *   failed. `immich_not_found` is no failure: the cover is trashed or not made yet, and the key was let through.
+ */
+async function checkMayShowPictures(
+  client: ImmichClient,
+  albums: readonly ImmichAlbum[],
+): Promise<void> {
+  const covers = new Set(albums.flatMap((album) => album.thumbnailAssetId ?? []));
+  let failed: UnavailableError | undefined;
+  // A version 4 UUID, the form Immich's ids have, so its own validation lets it by.
+  for (const id of covers.size === 0 ? [crypto.randomUUID()] : [...covers].slice(0, 3)) {
+    try {
+      await client.openStill(id, "thumbnail");
+      return;
+    } catch (error) {
+      if (!(error instanceof UnavailableError) || error.code === "immich_unauthorized") throw error;
+      if (error.code === "immich_not_found") return;
+      failed = error;
+    }
+  }
+  if (covers.size > 0 && failed !== undefined) throw failed;
+}
+
+/**
  * Tests an address and a key against the server, then saves them over any connection there was. Linked albums stay
  * linked: a new key or address is usually for the same server.
  *
- * Network calls: the server's version, then its albums, the first call that needs the key. Side effects: upserts the
- * `immich_server` row with the key encrypted, its error cleared and its sync due now; audits `immich.connect`
- * with the address and version, never the key; publishes an `immich` notice.
+ * Network calls: the server's version, then its albums, the first call that needs the key, then a thumbnail
+ * ({@link checkMayShowPictures}). Side effects: upserts the `immich_server` row with the key encrypted, its error
+ * cleared and its sync due now; audits `immich.connect` with the address and version, never the key; publishes an
+ * `immich` notice.
  *
  * @param db - The database client.
  * @param principal - Admins only (`settings.manage`).
@@ -286,11 +323,15 @@ export async function connectImmich(
   if (apiKey === null) {
     throw new ValidationFailedError("Enter an API key from Immich.", "api_key_required");
   }
-  const client = createImmichClient({ address, apiKey }, { fetch: deps.fetch });
+  // A gate of its own, so an admin trying again isn't refused by the pause after Immich didn't answer.
+  const client = createImmichClient(
+    { address, apiKey },
+    { fetch: deps.fetch, gate: new LiveGate() },
+  );
   let version: ImmichVersion;
   try {
     version = await client.version();
-    await client.albums();
+    await checkMayShowPictures(client, await client.albums());
   } catch (error) {
     // The address or key the admin entered is at fault, so it is a 422 with Immich's code rather than a 502.
     if (error instanceof UnavailableError) {
