@@ -76,8 +76,14 @@ async function ownName(db: Db): Promise<string> {
 
 /** What a link's view reads beside its row: what it shares and receives, none for a link just made. */
 const VIEW_INCLUDE = {
-  shares: { select: { calendarId: true, errorCode: true }, orderBy: { createdAt: "asc" } },
-  albumShares: { select: { albumId: true, errorCode: true }, orderBy: { createdAt: "asc" } },
+  shares: {
+    select: { calendarId: true, errorCode: true, stoppedAt: true },
+    orderBy: { createdAt: "asc" },
+  },
+  albumShares: {
+    select: { albumId: true, errorCode: true, stoppedAt: true },
+    orderBy: { createdAt: "asc" },
+  },
   calendars: {
     where: { deletedAt: null },
     select: { id: true, name: true },
@@ -97,14 +103,18 @@ const VIEW_INCLUDE = {
  * @returns The link.
  */
 function toView(row: Prisma.LinkGetPayload<{ include: typeof VIEW_INCLUDE }>): LinkView {
-  // A share failing means the other household isn't answering, whichever share it is.
+  // A share failing means the other household isn't answering, whichever share it is, one that was stopped included.
   const failing = [...row.shares, ...row.albumShares].some((share) => share.errorCode !== null);
   return {
     id: row.id,
     peerName: row.peerName,
     peerAddress: row.peerAddress,
-    sharedCalendarIds: row.shares.map((share) => share.calendarId),
-    sharedAlbumIds: row.albumShares.map((share) => share.albumId),
+    sharedCalendarIds: row.shares
+      .filter((share) => share.stoppedAt === null)
+      .map((share) => share.calendarId),
+    sharedAlbumIds: row.albumShares
+      .filter((share) => share.stoppedAt === null)
+      .map((share) => share.albumId),
     received: { calendars: row.calendars, albums: row.albums },
     lastContactAt: row.lastContactAt === null ? null : toInstant(row.lastContactAt),
     errorCode: failing ? "link_unreachable" : null,

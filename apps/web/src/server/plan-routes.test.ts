@@ -23,13 +23,14 @@ function routeFolders(dir = ROOT): string[] {
 
 /**
  * The feature a route folder belongs to, by its place: AI (but its status, which every plan reads, saying off on
- * free), photos and Immich, linked households' albums and photos, and the budget.
+ * free), photos and Immich, linked households' albums and photos (but hearing that an album stopped being shared, which
+ * every plan takes), and the budget.
  *
  * @param folder - The route's folder under /api/v1.
  * @returns Its feature, or null for one every plan has.
  */
 function featureOf(folder: string): string | null {
-  if (folder === "ai/status") return null;
+  if (folder === "ai/status" || folder === "links/albums/remove") return null;
   const ai = /^(ai\/|meal-suggestions\/ideas$|recipes\/import-url\/ai$|settings\/ai$)/;
   if (ai.test(folder)) return "ai";
   if (/^budgets?(\/|$)/.test(folder)) return "budget";

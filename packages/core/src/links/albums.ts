@@ -22,8 +22,8 @@ import {
   lockLink,
   removeLeftPhotoFiles,
 } from "./linked-photos";
-import { linkKeyState } from "./keys";
-import { postLinked, recordPushOutcome, sendLinked, type LinkSendDeps } from "./send";
+import { linkKeyState, type LinkKeyDeps } from "./keys";
+import { postLinked, recordPushOutcome, type LinkSendDeps } from "./send";
 
 /** How often a healthy share is pushed with no change, to catch anything the other side lost. */
 const SWEEP_MINUTES = 15;
@@ -61,7 +61,8 @@ export const unsharedAlbumSchema = z.object({ albumId: z.uuid() });
  * Shares one of this household's Immich albums with a link, repeatably. Its first push goes at the worker's next
  * minute.
  *
- * Side effects: creates the `link_album_share` row; audits `link.share_album`; publishes a `link` notice.
+ * Side effects: creates the `link_album_share` row, in place of one that was stopped; audits `link.share_album`;
+ * publishes a `link` notice.
  *
  * @param db - The database client.
  * @param principal - A signed-in admin only (`household.export`), never a display, even with a PIN.
@@ -88,6 +89,9 @@ export async function shareAlbum(
     if (album === null) {
       throw new ValidationFailedError("Only an album from Immich can be shared.", "not_shareable");
     }
+    // Stopped before, and the other household not told yet: the row goes, so nothing tells it now. The new one is pushed
+    // like any other, and a removal already on its way ends before that push starts, in the same job.
+    await tx.linkAlbumShare.deleteMany({ where: { linkId, albumId, stoppedAt: { not: null } } });
     const { count } = await tx.linkAlbumShare.createMany({
       data: [{ linkId, albumId }],
       skipDuplicates: true,
@@ -105,33 +109,40 @@ export async function shareAlbum(
 }
 
 /**
- * Stops sharing an album with a link, repeatably, and tells the other household so it removes its copy.
+ * Stops sharing an album with a link, repeatably. Nothing of it is shared from then on, its photos included. The worker
+ * tells the other household at its next minute, and again on the usual waits until it has heard, so it removes its copy.
  *
- * Network calls: one signed POST to the other household's `/api/v1/links/albums/remove`, its failure only logged.
- * Side effects: deletes the `link_album_share` row; audits `link.unshare_album`; publishes a `link` notice.
+ * NOTE: nothing is sent from here. The job sends one request at a time, so a removal never overtakes a push that is on
+ * its way, which would then make a new copy there (#1362).
+ *
+ * Side effects: marks the `link_album_share` row stopped and due; audits `link.unshare_album`; publishes a `link`
+ * notice.
  *
  * @param db - The database client.
  * @param principal - Admins only (`settings.manage`).
  * @param linkId - The link.
  * @param albumId - The album.
- * @param deps - The fetch, the time, and the secret.
- * @throws ForbiddenError for anyone but an admin.
+ * @param deps - The secret.
+ * @throws ForbiddenError for anyone but an admin; KeysUnreadableError while the link key can't be read.
  */
 export async function unshareAlbum(
   db: Db,
   principal: Principal,
   linkId: string,
   albumId: string,
-  deps: LinkSendDeps = {},
+  deps: LinkKeyDeps = {},
 ): Promise<void> {
   authorize(principal, "settings.manage");
-  // Unsharing removes the share here and then tells the other household with a signed request, which would be lost.
   // While the link key can't be read (a restore under another key), nothing that the other household would have to
   // check is started: an admin puts the old key back or resets it first (#1947).
   if ((await linkKeyState(db, deps)) === "unreadable") throw new KeysUnreadableError("links");
-  const link = await db.$transaction(async (tx) => {
-    const { count } = await tx.linkAlbumShare.deleteMany({ where: { linkId, albumId } });
-    if (count === 0) return null;
+  await db.$transaction(async (tx) => {
+    const now = fromInstant(nowInstant());
+    const { count } = await tx.linkAlbumShare.updateMany({
+      where: { linkId, albumId, stoppedAt: null },
+      data: { stoppedAt: now, nextSendAt: now, failures: 0 },
+    });
+    if (count === 0) return;
     await recordAudit(tx, {
       principal,
       action: "link.unshare_album",
@@ -140,25 +151,7 @@ export async function unshareAlbum(
       diff: { albumId },
     });
     await publishChange(tx, ["link"], [linkId]);
-    return tx.link.findUnique({ where: { id: linkId } });
   });
-  if (link === null) return;
-  try {
-    const answer = await sendLinked(
-      db,
-      {
-        address: link.peerAddress,
-        path: REMOVE_PATH,
-        linkId: link.peerLinkId,
-        body: { albumId },
-      },
-      deps,
-    );
-    await answer.body?.cancel().catch(() => undefined);
-  } catch {
-    // The other household keeps the list until its next unlink; nothing more is sent from here. It gets no picture: a
-    // photo is sent only while its album is shared (media.ts).
-  }
 }
 
 /**
@@ -198,13 +191,13 @@ async function albumPush(
 /**
  * Pushes the album shares that are due, one at a time: those whose photo list differs from the last one sent (its
  * hash), so a change, a photo leaving included, reaches the other household within a minute; and those whose sweep or
- * backoff time has come. A share whose album was deleted (no longer chosen from Immich, Immich disconnected, or gone
- * from it) tells the other household to remove its copy instead, at once, and goes once it has, before the purge
- * would take it without a word.
+ * backoff time has come. A share that was stopped, or whose album was deleted (no longer chosen from Immich, Immich
+ * disconnected, or gone from it), tells the other household to remove its copy instead, at once, and goes once it has,
+ * or once it has no such link: before the purge would take a deleted album's without a word.
  *
  * Network calls: one signed POST per share to the other household's `/api/v1/links/albums`, or its
  * `/api/v1/links/albums/remove`. Side effects: each share's last hash and push, next push, and failure, or its
- * deletion once a removal went through; its link's last contact after a request that went through; a `link` notice
+ * deletion once a removal is over; its link's last contact after a request that went through; a `link` notice
  * after a request that went through or a change of error.
  *
  * @param db - The database client.
@@ -221,27 +214,36 @@ export async function sendDueAlbumShares(
     return { sent: 0, failed: 0, unreadable: true };
   }
   // A link waiting to be linked again sends nothing: the other household would refuse the new key (#1938).
-  const shares = await db.linkAlbumShare.findMany({
+  const ids = await db.linkAlbumShare.findMany({
     where: { link: { relinkNeededAt: null } },
-    include: { link: true, album: { select: { id: true, name: true, deletedAt: true } } },
+    select: { id: true },
   });
   const done = { sent: 0, failed: 0 };
-  for (const share of shares) {
+  for (const { id } of ids) {
+    // Read in its turn: a run can last minutes, and one stopped since it began must not be pushed.
+    const share = await db.linkAlbumShare.findUnique({
+      where: { id },
+      include: { link: true, album: { select: { id: true, name: true, deletedAt: true } } },
+    });
+    // A link marked meanwhile (an admin's reset) is skipped: its peer would refuse the new key.
+    if (share?.link.relinkNeededAt !== null) continue;
     const { albumId } = share;
-    const removing = share.album.deletedAt !== null;
+    const removing = share.stoppedAt !== null || share.album.deletedAt !== null;
     const swept = toInstant(share.nextSendAt).epochMilliseconds <= now.epochMilliseconds;
-    let ok: boolean;
+    let answer: Awaited<ReturnType<typeof postLinked>>;
     let hash: string | null = null;
     if (removing) {
       // Like a changed list, a removal goes at once, but waits out the backoff while the other household fails.
       if (!swept && share.failures > 0) continue;
-      ok = await postLinked(db, share.link, REMOVE_PATH, { albumId }, { ...deps, now });
+      answer = await postLinked(db, share.link, REMOVE_PATH, { albumId }, { ...deps, now });
     } else {
       const push = await albumPush(db, share.album);
       hash = createHash("sha256").update(JSON.stringify(push)).digest("hex");
       if (!swept && !(share.failures === 0 && hash !== share.lastSentHash)) continue;
-      ok = await postLinked(db, share.link, "/api/v1/links/albums", push, { ...deps, now });
+      answer = await postLinked(db, share.link, "/api/v1/links/albums", push, { ...deps, now });
     }
+    // Unlinked there, the other household has removed its copy already, so there's nothing left to tell it.
+    const ok = answer === "taken" || (removing && answer === "unlinked");
     done[ok ? "sent" : "failed"] += 1;
     // While failing, the backoff doubles from the sweep up to four hours; a success goes back to the sweep.
     const failures = ok ? 0 : share.failures + 1;
@@ -249,17 +251,18 @@ export async function sendDueAlbumShares(
       ? SWEEP_MINUTES
       : Math.min(MAX_BACKOFF_MINUTES, SWEEP_MINUTES * 2 ** (failures - 1));
     const errorCode = ok ? null : "link_unreachable";
-    // The share may have gone meanwhile (unshared or unlinked), so it's written with updateMany and deleteMany, which a
-    // missing row doesn't fail.
-    const { count } = await db.$transaction(async (tx) => {
+    // The share may have gone meanwhile (unlinked, or stopped and shared again), so it's written with updateMany and
+    // deleteMany, which a missing row doesn't fail. One stopped during its push keeps the time it was given then, so
+    // the removal goes at the next minute.
+    await db.$transaction(async (tx) => {
       await recordPushOutcome(tx, share.linkId, {
-        ok,
+        ok: answer === "taken",
         errorChanged: errorCode !== share.errorCode,
         now,
       });
-      if (removing && ok) return tx.linkAlbumShare.deleteMany({ where: { id: share.id } });
+      if (removing && ok) return tx.linkAlbumShare.deleteMany({ where: { id } });
       return tx.linkAlbumShare.updateMany({
-        where: { id: share.id },
+        where: { id, stoppedAt: share.stoppedAt },
         data: {
           failures,
           errorCode,
@@ -268,16 +271,6 @@ export async function sendDueAlbumShares(
         },
       });
     });
-    // Unshared while the push was on its way: the unshare's removal may have reached the other household first, and
-    // the push then made a new linked album there that nothing else would remove. Removing again is harmless, and is
-    // skipped when the album was shared again meanwhile, since that share's push brings the copy up to date.
-    if (
-      count === 0 &&
-      !removing &&
-      (await db.linkAlbumShare.count({ where: { linkId: share.linkId, albumId } })) === 0
-    ) {
-      await postLinked(db, share.link, REMOVE_PATH, { albumId }, { ...deps, now });
-    }
   }
   return done;
 }

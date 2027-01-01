@@ -13,6 +13,7 @@ import {
   deleteCalendar,
   ForbiddenError,
   getDb,
+  listLinks,
   removeLink,
   sendDueShares,
   shareCalendar,
@@ -66,6 +67,18 @@ const network: typeof fetch = (input, init) => {
  */
 const copies = (calendarId: string) =>
   db.calendar.count({ where: { kind: "linked", linkedRemoteId: calendarId, deletedAt: null } });
+
+/**
+ * A local calendar at A, shared with B.
+ *
+ * @param name - Its name.
+ * @returns Its id.
+ */
+async function sharedCalendar(name: string): Promise<string> {
+  const { id } = await db.calendar.create({ data: { name, color: "coral", kind: "local" } });
+  await shareCalendar(db, seed.admin, sharing, id);
+  return id;
+}
 
 beforeAll(async () => {
   seed = await seedCalendar();
@@ -224,7 +237,8 @@ describe("sharing a calendar with a linked household", () => {
       errorCode: null,
     });
     // The copy goes again, so the tests after this one count only theirs.
-    await unshareCalendar(db, seed.admin, sharing, swim.id, { fetch: network });
+    await unshareCalendar(db, seed.admin, sharing, swim.id);
+    await sendDueShares(db, { fetch: network });
     expect(await copies(swim.id)).toBe(0);
   });
 
@@ -269,28 +283,87 @@ describe("sharing a calendar with a linked household", () => {
     expect(await db.linkShare.count({ where: { calendarId: clubs.id } })).toBe(0);
   });
 
-  // The unshare's removal reached the other side before a push already on its way, which then made a new copy there
-  // that nothing removed, and recording the push failed on the missing share, ending the run.
+  // Nothing is sent from the unshare itself, so its removal can't reach B before a push already on its way, which would
+  // then make a new copy there. One whose turn comes after it was stopped isn't pushed at all.
   it("LNK-2: unsharing while a push is on its way leaves no copy", async () => {
-    const music = await db.calendar.create({
-      data: { name: "Music", color: "coral", kind: "local", sortOrder: 12 },
-    });
-    await shareCalendar(db, seed.admin, sharing, music.id);
-    let unshared = false;
+    const first = await sharedCalendar("Winter");
+    const second = await sharedCalendar("Spring");
+    let pushes = 0;
     const racing: typeof fetch = async (input, init) => {
-      if (!unshared && new URL(new Request(input).url).pathname === "/api/v1/links/calendars") {
-        unshared = true;
-        await unshareCalendar(db, seed.admin, sharing, music.id, { fetch: network });
+      if (new URL(new Request(input).url).pathname === "/api/v1/links/calendars") {
+        pushes += 1;
+        await unshareCalendar(db, seed.admin, sharing, first);
+        await unshareCalendar(db, seed.admin, sharing, second);
       }
       return network(input, init);
     };
+    expect(await sendDueShares(db, { fetch: racing })).toEqual({ sent: 2, failed: 0 });
+    expect(pushes).toBe(1);
+    expect(await sendDueShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    expect([await copies(first), await copies(second)]).toEqual([0, 0]);
+    expect(await db.linkShare.count({ where: { calendarId: { in: [first, second] } } })).toBe(0);
+  });
+
+  // The removal was sent once and lost while B was off, so B kept its copy for good (#2193).
+  it("LNK-2: unsharing while the other household is down is told to it once it's back", async () => {
+    const id = await sharedCalendar("Ski trip");
+    expect(await sendDueShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    const shared = async () =>
+      (await listLinks(db, seed.admin)).find((link) => link.id === sharing)?.sharedCalendarIds;
+    expect(await shared()).toContain(id);
+
+    await unshareCalendar(db, seed.admin, sharing, id);
+    expect(await shared()).not.toContain(id);
+    const down: typeof fetch = () => Promise.reject(new TypeError("unreachable"));
+    expect(await sendDueShares(db, { fetch: down })).toEqual({ sent: 0, failed: 1 });
+    expect(await shared()).not.toContain(id);
+    // Not before its wait is over.
+    expect(await sendDueShares(db, { fetch: network })).toEqual({ sent: 0, failed: 0 });
+    expect(await copies(id)).toBe(1);
+    const due = () =>
+      db.linkShare.updateMany({ where: { calendarId: id }, data: { nextSendAt: new Date(0) } });
+    await due();
+    expect(await sendDueShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    expect(await copies(id)).toBe(0);
+    expect(await db.linkShare.count({ where: { calendarId: id } })).toBe(0);
+  });
+
+  it("LNK-2: sharing again before the other household has heard keeps it shared", async () => {
+    const id = await sharedCalendar("Ski club");
+    const copy = () =>
+      db.calendar.findFirst({
+        where: { linkedRemoteId: id, deletedAt: null },
+        select: { id: true },
+      });
+    await sendDueShares(db, { fetch: network });
+    const before = await copy();
+    expect(before).not.toBeNull();
+    const down: typeof fetch = () => Promise.reject(new TypeError("unreachable"));
+    await unshareCalendar(db, seed.admin, sharing, id);
+    await sendDueShares(db, { fetch: down });
+    await shareCalendar(db, seed.admin, sharing, id);
+    expect(await sendDueShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    // Never removed there: the same copy, pushed again.
+    expect(await copy()).toEqual(before);
+
+    // Shared again while the removal is on its way: that ends first, and the next push makes the copy again.
+    await unshareCalendar(db, seed.admin, sharing, id);
+    const racing: typeof fetch = async (input, init) => {
+      await shareCalendar(db, seed.admin, sharing, id);
+      return network(input, init);
+    };
     expect(await sendDueShares(db, { fetch: racing })).toEqual({ sent: 1, failed: 0 });
-    expect(unshared).toBe(true);
-    expect(await copies(music.id)).toBe(0);
+    expect(await copy()).toBeNull();
+    expect(await sendDueShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    expect(await copy()).not.toBeNull();
+    await unshareCalendar(db, seed.admin, sharing, id);
+    await sendDueShares(db, { fetch: network });
+    expect(await copies(id)).toBe(0);
   });
 
   it("LNK-2: unsharing removes the copy, and unlinking removes every copy the link kept", async () => {
-    await unshareCalendar(db, seed.admin, sharing, familyId, { fetch: network });
+    await unshareCalendar(db, seed.admin, sharing, familyId);
+    expect(await sendDueShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
     expect(
       await db.calendar.count({
         where: { kind: "linked", linkedRemoteId: familyId, deletedAt: null },

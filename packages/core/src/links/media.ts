@@ -41,7 +41,10 @@ export async function openSharedPhoto(
       status: "ready",
       hidden: false,
       deletedAt: null,
-      albums: { some: { album: { deletedAt: null, linkShares: { some: { linkId } } } } },
+      // A share that was stopped stays until the other household has been told, and shares nothing meanwhile.
+      albums: {
+        some: { album: { deletedAt: null, linkShares: { some: { linkId, stoppedAt: null } } } },
+      },
     },
     select: { displayKey: true, thumbKey: true, ...KEPT_PHOTO },
   });

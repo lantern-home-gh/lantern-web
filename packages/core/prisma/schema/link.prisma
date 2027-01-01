@@ -78,7 +78,8 @@ model Link {
 }
 
 /// A local calendar shared with a linked household: the worker pushes its events, signed, after each change and on a
-/// 15-minute sweep, backing off while the other household fails.
+/// 15-minute sweep, backing off while the other household fails. Stopped, it stays only until that household has been
+/// told.
 model LinkShare {
   id         String    @id @default(uuid(7)) @db.Uuid
   // Cascade both ways: a share goes with its link and with its calendar.
@@ -93,6 +94,9 @@ model LinkShare {
   failures   Int       @default(0)
   /// The last push's failure; null while healthy.
   errorCode  String?   @map("error_code") @db.VarChar(40)
+  /// When an admin stopped sharing it (#2193): nothing is shared from then on, and the row is only the removal still to
+  /// be sent. Null while it's shared, so whatever asks what is shared must ask for that.
+  stoppedAt  DateTime? @map("stopped_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@unique([linkId, calendarId])
@@ -101,7 +105,7 @@ model LinkShare {
 
 /// An album this household shares with a link (LNK-2): one of its Immich albums, whose photo list the worker pushes,
 /// signed, when its hash differs from the last one sent, and every 15 minutes (or the backoff) to catch anything the
-/// other side lost. Cascades with either side.
+/// other side lost. Stopped, it stays only until that side has been told. Cascades with either side.
 model LinkAlbumShare {
   id           String    @id @default(uuid(7)) @db.Uuid
   linkId       String    @map("link_id") @db.Uuid
@@ -114,6 +118,8 @@ model LinkAlbumShare {
   nextSendAt   DateTime  @default(now()) @map("next_send_at") @db.Timestamptz(3)
   failures     Int       @default(0)
   errorCode    String?   @map("error_code") @db.VarChar(40)
+  /// As a calendar's: when an admin stopped sharing it, null while it's shared.
+  stoppedAt    DateTime? @map("stopped_at") @db.Timestamptz(3)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@unique([linkId, albumId])

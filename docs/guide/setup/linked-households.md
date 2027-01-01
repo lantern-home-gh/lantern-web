@@ -81,7 +81,7 @@ Photos aren't copied. Each time one is shown in the other household, their Lante
 
 ## Stop sharing, or unlink
 
-- **Stop sharing one thing:** turn its switch off. It leaves the other household. Deleting a shared calendar, or no longer choosing a shared album from Immich, stops sharing it too.
+- **Stop sharing one thing:** turn its switch off. Your Lantern stops sharing it at once, and it leaves the other household within a minute or two. If their Lantern is off, it leaves once it's running again, which can take a few hours. Deleting a shared calendar, or no longer choosing a shared album from Immich, stops sharing it too.
 - **Unlink:** choose **Unlink** on the link, then confirm. What you shared leaves their Lantern, and what they shared leaves yours, photos included. If you chose one of their photos as someone's picture, or for a reward or a routine, that goes too. To link again, make a new invitation.
 
 ## Common problems

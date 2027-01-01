@@ -2,18 +2,27 @@
 // another APP_SECRET_KEY, as after a move from hosting or a restore with another .env (#1938, #1942).
 
 // Nothing replaces the pair by itself: the readers refuse, and the share senders send nothing and record no failure,
-// so putting the old key back brings every link back. Only the admin's reset replaces it, once, marking every link to
-// be linked again; a link made afterwards isn't marked; a pair that reads, and a malformed value, are never replaced.
+// so putting the old key back brings every link back, and sends what waited. Only the admin's reset replaces it, once,
+// marking every link to be linked again; a link made afterwards isn't marked; a pair that reads, and a malformed value,
+// are never replaced.
 
 import { afterAll, describe, expect, it } from "vitest";
 import { getDb } from "../db";
 import { KeysUnreadableError } from "../errors";
-import { sendDueShares } from "./calendars";
+import type { Principal } from "../principal";
+import { sendDueAlbumShares, unshareAlbum } from "./albums";
+import { sendDueShares, unshareCalendar } from "./calendars";
 import { linkKeyState, linkPrivateKey, linkPublicKey, replaceUnreadableLinkKey } from "./keys";
 
 const db = getDb();
 const BEFORE = "0123456789abcdef0123456789abcdef";
 const AFTER = "fedcba9876543210fedcba9876543210";
+const ADMIN: Principal = {
+  kind: "user",
+  userId: "admin",
+  memberId: "0190f3a0-0000-7000-8000-0000000000ad",
+  role: "admin",
+};
 
 afterAll(async () => {
   await db.$disconnect();
@@ -123,6 +132,47 @@ describe("a pair sealed under another key", () => {
     expect(sent).toBe(0);
     expect(await replaceUnreadableLinkKey(db, "system", { secret: AFTER })).toBe(false);
     expect(await rotations()).toBe(before + 1);
+  });
+
+  // #2193: a share stopped while the other household was down waits to be told.
+  it("keeps a removal still to be sent, sends it with the old key, and never with a new one", async () => {
+    for (const reset of [false, true]) {
+      await householdUnder(BEFORE);
+      const { linkId, calendarId } = await db.linkShare.findFirstOrThrow();
+      const album = await db.album.create({
+        data: { name: "Summer", linkShares: { create: { linkId } } },
+      });
+      await unshareCalendar(db, ADMIN, linkId, calendarId, { secret: BEFORE });
+      await unshareAlbum(db, ADMIN, linkId, album.id, { secret: BEFORE });
+      const paths: string[] = [];
+      const fetch = ((input: string) => {
+        paths.push(new URL(input).pathname);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }) as typeof globalThis.fetch;
+      const run = async (secret: string) => {
+        await sendDueShares(db, { secret, fetch });
+        await sendDueAlbumShares(db, { secret, fetch });
+      };
+      const left = async () => (await db.linkShare.count()) + (await db.linkAlbumShare.count());
+
+      await run(AFTER);
+      if (reset) {
+        await replaceUnreadableLinkKey(db, "system", { secret: AFTER });
+        await run(AFTER);
+      }
+      expect(paths).toEqual([]);
+      expect(await left()).toBe(2);
+
+      if (reset) {
+        // The household is asked to unlink then, and they go with the link.
+        await db.link.delete({ where: { id: linkId } });
+      } else {
+        await run(BEFORE);
+        expect(paths).toEqual(["/api/v1/links/calendars/remove", "/api/v1/links/albums/remove"]);
+      }
+      expect(await left()).toBe(0);
+      await db.album.delete({ where: { id: album.id } });
+    }
   });
 
   it("doesn't mark a link made after the reset", async () => {

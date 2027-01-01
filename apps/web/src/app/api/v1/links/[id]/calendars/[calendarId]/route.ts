@@ -29,8 +29,8 @@ export const PUT = defineRoute<undefined, undefined, Params>({
 });
 
 /**
- * Stops sharing it, repeatably (204), and tells the other household to remove its copy. Admins only (403 otherwise).
- * Network calls and side effects: as unshareCalendar.
+ * Stops sharing it, repeatably (204); the worker tells the other household, which removes its copy. Admins only (403
+ * otherwise). Side effects: as unshareCalendar.
  */
 export const DELETE = defineRoute<undefined, undefined, Params>({
   method: "DELETE",

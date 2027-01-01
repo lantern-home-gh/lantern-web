@@ -2,11 +2,12 @@
 // through the SSRF guard, since the peer's address is another household's; and what a share's push records on the link.
 
 import type { webcrypto } from "node:crypto";
-import { nowInstant, type Temporal } from "@app/shared";
+import { nowInstant, problemSchema, type Temporal } from "@app/shared";
 import { publishChange } from "../changes/notify";
 import type { Db, Tx } from "../db";
 import { fromInstant } from "../db/dates";
 import { allowedPrivateHosts, createGuardedFetch } from "../net/guarded-fetch";
+import { readCappedBytes } from "../net/read-body";
 import { linkPrivateKey, type LinkKeyDeps } from "./keys";
 import { signRequest } from "./signing";
 
@@ -77,8 +78,25 @@ export async function sendLinked(
 }
 
 /**
- * Sends a signed POST to a linked household, as {@link sendLinked} does, and says whether it took it. A peer that
- * can't be reached and one that refuses count alike, since the worker retries both on the same backoff.
+ * The code in another Lantern's own answer. A proxy in front of it answers too while it's stopped, so only this, and
+ * never the status alone, says what the Lantern itself meant.
+ *
+ * @param answer - Its answer; its body is read.
+ * @returns The problem's code, or undefined for an answer that isn't Lantern's.
+ */
+export async function problemCodeOf(answer: Response): Promise<string | undefined> {
+  try {
+    const bytes = await readCappedBytes(answer, 64 * 1024);
+    return problemSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes))).data?.code;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Sends a signed POST to a linked household, as {@link sendLinked} does, and says how it went. A peer that can't be
+ * reached and one that refuses count alike, since the worker retries both on the same backoff. One that says it has no
+ * such link is told apart, since it has already removed everything shared with it.
  *
  * @param db - The database client.
  * @param link - The link: the peer's address, and the peer's id for the link.
@@ -87,7 +105,8 @@ export async function sendLinked(
  * @param path - The path, such as `/api/v1/links/calendars/remove`.
  * @param body - What to send, as JSON.
  * @param deps - The secret, the fetch, and the signing clock.
- * @returns Whether the peer answered with a 2xx; its body is never read.
+ * @returns `taken` for a 2xx, whose body is never read; `unlinked` when the peer's Lantern says it has no such link; or
+ *   else `failed`.
  * Network calls: one POST to the peer.
  */
 export async function postLinked(
@@ -96,17 +115,24 @@ export async function postLinked(
   path: string,
   body: unknown,
   deps: LinkSendDeps = {},
-): Promise<boolean> {
+): Promise<"taken" | "unlinked" | "failed"> {
   try {
     const answer = await sendLinked(
       db,
       { address: link.peerAddress, path, linkId: link.peerLinkId, body },
       deps,
     );
-    await answer.body?.cancel().catch(() => undefined);
-    return answer.ok;
+    if (answer.ok) {
+      await answer.body?.cancel().catch(() => undefined);
+      return "taken";
+    }
+    const code = await problemCodeOf(answer);
+    const isUnlinked =
+      (answer.status === 401 && code === "link_unknown") ||
+      (answer.status === 404 && code === "not_found");
+    return isUnlinked ? "unlinked" : "failed";
   } catch {
-    return false;
+    return "failed";
   }
 }
 

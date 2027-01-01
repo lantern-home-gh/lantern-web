@@ -5,7 +5,6 @@
 // its limits come first and these leave room for them. The other household chooses the bytes, so they go through the
 // same checks as Immich's: a size limit, and a type read from the first bytes and never from a header.
 
-import { problemSchema } from "@app/shared";
 import type { Db } from "../db";
 import { KeysUnreadableError, NotFoundError, UnavailableError } from "../errors";
 import { NoAnswerError, NotImmichError } from "../integrations/immich/failure";
@@ -17,9 +16,8 @@ import {
   type StillSize,
 } from "../integrations/immich/live";
 import { createLogger } from "../logger";
-import { readCappedBytes } from "../net/read-body";
 import { linkPrivateKey } from "./keys";
-import { fetchLinked, type LinkSendDeps } from "./send";
+import { fetchLinked, problemCodeOf, type LinkSendDeps } from "./send";
 
 const logger = createLogger("links");
 
@@ -141,13 +139,7 @@ async function codeOf(answer: Response): Promise<LinkPictureCode> {
     void answer.body?.cancel().catch(() => undefined);
     return "link_refused";
   }
-  let body: unknown = null;
-  try {
-    body = JSON.parse(new TextDecoder().decode(await readCappedBytes(answer, 64 * 1024)));
-  } catch {
-    // Not Lantern's answer.
-  }
-  const code = problemSchema.safeParse(body).data?.code;
+  const code = await problemCodeOf(answer);
   const isGone = code === "not_found" || code === "immich_not_found";
   return answer.status === 404 && isGone ? "link_not_found" : "link_unreachable";
 }

@@ -17,8 +17,8 @@ import { getHouseholdIntl } from "../household/household";
 import { renderFeed } from "../outbound/render";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
-import { linkKeyState } from "./keys";
-import { postLinked, recordPushOutcome, sendLinked, type LinkSendDeps } from "./send";
+import { linkKeyState, type LinkKeyDeps } from "./keys";
+import { postLinked, recordPushOutcome, type LinkSendDeps } from "./send";
 
 /** How often a healthy share is pushed with no change, to catch anything a push missed. */
 const SWEEP_MINUTES = 15;
@@ -44,7 +44,8 @@ export const unsharedCalendarSchema = z.object({ calendarId: z.uuid() });
  * Shares one of this household's local calendars with a link, repeatably. Its first push goes at the worker's next
  * minute.
  *
- * Side effects: creates the `link_share` row; audits `link.share_calendar`; publishes a `link` notice.
+ * Side effects: creates the `link_share` row, in place of one that was stopped; audits `link.share_calendar`; publishes
+ * a `link` notice.
  *
  * @param db - The database client.
  * @param principal - A signed-in admin only (`household.export`), never a display, even with a PIN.
@@ -72,6 +73,9 @@ export async function shareCalendar(
     if (calendar === null) {
       throw new ValidationFailedError("Only a local calendar can be shared.", "not_shareable");
     }
+    // Stopped before, and the other household not told yet: the row goes, so nothing tells it now. The new one is pushed
+    // like any other, and a removal already on its way ends before that push starts, in the same job.
+    await tx.linkShare.deleteMany({ where: { linkId, calendarId, stoppedAt: { not: null } } });
     const { count } = await tx.linkShare.createMany({
       data: [{ linkId, calendarId }],
       skipDuplicates: true,
@@ -89,33 +93,39 @@ export async function shareCalendar(
 }
 
 /**
- * Stops sharing a calendar with a link, repeatably, and tells the other household so it removes its copy.
+ * Stops sharing a calendar with a link, repeatably. Nothing of it is shared from then on. The worker tells the other
+ * household at its next minute, and again on the usual waits until it has heard, so it removes its copy.
  *
- * Network calls: one signed POST to the other household's `/api/v1/links/calendars/remove`, its failure only
- * logged. Side effects: deletes the `link_share` row; audits `link.unshare_calendar`; publishes a `link` notice.
+ * NOTE: nothing is sent from here. The job sends one request at a time, so a removal never overtakes a push that is on
+ * its way, which would then make a new copy there (#1362).
+ *
+ * Side effects: marks the `link_share` row stopped and due; audits `link.unshare_calendar`; publishes a `link` notice.
  *
  * @param db - The database client.
  * @param principal - Admins only (`settings.manage`).
  * @param linkId - The link.
  * @param calendarId - The calendar.
- * @param deps - The fetch, the time, and the secret.
- * @throws ForbiddenError for anyone but an admin.
+ * @param deps - The secret.
+ * @throws ForbiddenError for anyone but an admin; KeysUnreadableError while the link key can't be read.
  */
 export async function unshareCalendar(
   db: Db,
   principal: Principal,
   linkId: string,
   calendarId: string,
-  deps: LinkSendDeps = {},
+  deps: LinkKeyDeps = {},
 ): Promise<void> {
   authorize(principal, "settings.manage");
-  // Unsharing removes the share here and then tells the other household with a signed request, which would be lost.
   // While the link key can't be read (a restore under another key), nothing that the other household would have to
   // check is started: an admin puts the old key back or resets it first (#1947).
   if ((await linkKeyState(db, deps)) === "unreadable") throw new KeysUnreadableError("links");
-  const link = await db.$transaction(async (tx) => {
-    const { count } = await tx.linkShare.deleteMany({ where: { linkId, calendarId } });
-    if (count === 0) return null;
+  await db.$transaction(async (tx) => {
+    const now = fromInstant(nowInstant());
+    const { count } = await tx.linkShare.updateMany({
+      where: { linkId, calendarId, stoppedAt: null },
+      data: { stoppedAt: now, nextSendAt: now, failures: 0 },
+    });
+    if (count === 0) return;
     await recordAudit(tx, {
       principal,
       action: "link.unshare_calendar",
@@ -124,34 +134,18 @@ export async function unshareCalendar(
       diff: { calendarId },
     });
     await publishChange(tx, ["link"], [linkId]);
-    return tx.link.findUnique({ where: { id: linkId } });
   });
-  if (link === null) return;
-  try {
-    const answer = await sendLinked(
-      db,
-      {
-        address: link.peerAddress,
-        path: REMOVE_PATH,
-        linkId: link.peerLinkId,
-        body: { calendarId },
-      },
-      deps,
-    );
-    await answer.body?.cancel().catch(() => undefined);
-  } catch {
-    // The other household keeps its copy until its next unlink; nothing more is sent from here.
-  }
 }
 
 /**
  * Pushes the shares that are due, one at a time: those whose sweep or backoff time has come, and healthy ones whose
  * calendar or events changed since their last push, so a change reaches the other household within a minute. A
- * share whose calendar was deleted tells the other household to remove its copy instead, and goes once it has.
+ * share that was stopped, or whose calendar was deleted, tells the other household to remove its copy instead, and goes
+ * once it has, or once it has no such link.
  *
  * Network calls: one signed POST per share to the other household's `/api/v1/links/calendars`, or its
  * `/api/v1/links/calendars/remove`. Side effects: each share's last push, next push, and failure, or its deletion
- * once a removal went through; its link's last contact after a request that went through; a `link` notice after a
+ * once a removal is over; its link's last contact after a request that went through; a `link` notice after a
  * request that went through or a change of error.
  *
  * @param db - The database client.
@@ -190,8 +184,8 @@ export async function sendDueShares(
     // A link marked meanwhile (an admin's reset) is skipped: its peer would refuse the new key.
     if (share?.link.relinkNeededAt !== null) continue;
     const { calendarId } = share;
-    const removing = share.calendar.deletedAt !== null;
-    const ok = removing
+    const removing = share.stoppedAt !== null || share.calendar.deletedAt !== null;
+    const answer = removing
       ? await postLinked(db, share.link, REMOVE_PATH, { calendarId }, { ...deps, now })
       : await postLinked(
           db,
@@ -215,23 +209,26 @@ export async function sendDueShares(
           },
           { ...deps, now },
         );
+    // Unlinked there, the other household has removed its copy already, so there's nothing left to tell it.
+    const ok = answer === "taken" || (removing && answer === "unlinked");
     done[ok ? "sent" : "failed"] += 1;
     const failures = ok ? 0 : share.failures + 1;
     const minutes = ok
       ? SWEEP_MINUTES
       : Math.min(MAX_BACKOFF_MINUTES, SWEEP_MINUTES * 2 ** (failures - 1));
     const errorCode = ok ? null : "link_unreachable";
-    // The share may have gone meanwhile (unshared or unlinked), so it's written with updateMany and deleteMany, which a
-    // missing row doesn't fail.
-    const { count } = await db.$transaction(async (tx) => {
+    // The share may have gone meanwhile (unlinked, or stopped and shared again), so it's written with updateMany and
+    // deleteMany, which a missing row doesn't fail. One stopped during its push keeps the time it was given then, so
+    // the removal goes at the next minute.
+    await db.$transaction(async (tx) => {
       await recordPushOutcome(tx, share.linkId, {
-        ok,
+        ok: answer === "taken",
         errorChanged: errorCode !== share.errorCode,
         now,
       });
       if (removing && ok) return tx.linkShare.deleteMany({ where: { id } });
       return tx.linkShare.updateMany({
-        where: { id },
+        where: { id, stoppedAt: share.stoppedAt },
         data: {
           failures,
           errorCode,
@@ -240,16 +237,6 @@ export async function sendDueShares(
         },
       });
     });
-    // Unshared while the push was on its way: the unshare's removal may have reached the other household first, and
-    // the push then made a new copy there that nothing else would remove. Removing again is harmless, and is skipped
-    // when the calendar was shared again meanwhile, since that share's push brings the copy up to date.
-    if (
-      count === 0 &&
-      !removing &&
-      (await db.linkShare.count({ where: { linkId: share.linkId, calendarId } })) === 0
-    ) {
-      await postLinked(db, share.link, REMOVE_PATH, { calendarId }, { ...deps, now });
-    }
   }
   return done;
 }

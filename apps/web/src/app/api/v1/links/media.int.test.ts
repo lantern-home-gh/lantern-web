@@ -17,6 +17,7 @@ import {
   linkPrivateKey,
   receiveSharedAlbum,
   shareAlbum,
+  unshareAlbum,
   writePhotoFiles,
 } from "@app/core";
 import { linkInvitationResponseSchema, mediaKey } from "@app/shared";
@@ -316,9 +317,12 @@ describe("GET /api/v1/links/media/:id", () => {
     }
   });
 
-  // An album unshared at A must stop reaching B at once, even before B hears of it.
-  it("LNK-2: sends nothing once the album stops being shared", async () => {
-    await db.linkAlbumShare.deleteMany({ where: { linkId: sharing, albumId: summerId } });
+  // An album unshared at A must stop reaching B at once. Its share stays until B has heard, and must not count (#2193).
+  it("LNK-2: sends nothing from the moment the album stops being shared", async () => {
+    expect((await fetchFromA(BEACH)).status).toBe(200);
+    await unshareAlbum(db, seed.admin, sharing, summerId);
+    expect(await db.linkAlbumShare.count({ where: { linkId: sharing } })).toBe(1);
     expect((await fetchFromA(BEACH)).status).toBe(404);
+    expect((await fetchFromA(BEACH, "?size=thumb")).status).toBe(404);
   });
 });

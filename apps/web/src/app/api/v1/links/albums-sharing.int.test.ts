@@ -38,7 +38,6 @@ let sharing = "";
 const BEACH = "0190f3a0-0000-7000-8000-00000000be01";
 const PIER = "0190f3a0-0000-7000-8000-00000000be02";
 const LEAVES = "0190f3a0-0000-7000-8000-00000000be03";
-const SNOW = "0190f3a0-0000-7000-8000-00000000be04";
 
 /**
  * The network between the two sides: a request goes to the other household's route handler.
@@ -110,6 +109,16 @@ async function sharedAlbum(name: string, immichAlbumId: string, photoId: string)
   await shareAlbum(db, seed.admin, sharing, id);
   return id;
 }
+
+/**
+ * A refusal in Lantern's own words.
+ *
+ * @param status - Its status.
+ * @param code - Its code.
+ * @returns The answer.
+ */
+const problem = (status: number, code: string) =>
+  Response.json({ type: "about:blank", title: "Refused", status, code }, { status });
 
 /**
  * How many live copies B keeps of one of A's albums.
@@ -204,7 +213,10 @@ describe("sharing an album with a linked household", () => {
 
   it("LNK-2: unsharing removes the copy, and sharing again makes a new one", async () => {
     const [before] = await linkedAlbums();
-    await unshareAlbum(db, seed.admin, sharing, summerId, { fetch: network });
+    await unshareAlbum(db, seed.admin, sharing, summerId);
+    // Repeatable.
+    await unshareAlbum(db, seed.admin, sharing, summerId);
+    expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
     expect(await linkedAlbums()).toEqual([]);
     const removed = await db.album.findUniqueOrThrow({ where: { id: before?.id ?? "" } });
     expect(removed.deletedAt).not.toBeNull();
@@ -231,21 +243,154 @@ describe("sharing an album with a linked household", () => {
     expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 0, failed: 0 });
   });
 
-  // The unshare's removal reached B before a push already on its way, which then made a new linked album there that
-  // nothing removed, and recording the push failed on the missing share, ending the run.
+  // Nothing is sent from the unshare itself, so its removal can't reach B before a push already on its way, which would
+  // then make a new linked album there. One whose turn comes after it was stopped isn't pushed at all.
   it("LNK-2: unsharing while a push is on its way leaves no copy", async () => {
-    const winterId = await sharedAlbum("Winter", "0190f3a0-0000-7000-8000-00000000a300", SNOW);
-    let unshared = false;
+    const first = await sharedAlbum(
+      "Winter",
+      "0190f3a0-0000-7000-8000-00000000a300",
+      "0190f3a0-0000-7000-8000-00000000be30",
+    );
+    const second = await sharedAlbum(
+      "Spring",
+      "0190f3a0-0000-7000-8000-00000000a400",
+      "0190f3a0-0000-7000-8000-00000000be40",
+    );
+    let pushes = 0;
     const racing: typeof fetch = async (input, init) => {
-      if (!unshared && new URL(new Request(input).url).pathname === "/api/v1/links/albums") {
-        unshared = true;
-        await unshareAlbum(db, seed.admin, sharing, winterId, { fetch: network });
+      if (new URL(new Request(input).url).pathname === "/api/v1/links/albums") {
+        pushes += 1;
+        await unshareAlbum(db, seed.admin, sharing, first);
+        await unshareAlbum(db, seed.admin, sharing, second);
       }
       return network(input, init);
     };
+    expect(await sendDueAlbumShares(db, { fetch: racing })).toEqual({ sent: 2, failed: 0 });
+    expect(pushes).toBe(1);
+    expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    expect([await copies(first), await copies(second)]).toEqual([0, 0]);
+    expect(await db.linkAlbumShare.count({ where: { albumId: { in: [first, second] } } })).toBe(0);
+  });
+
+  // The removal was sent once and lost while B was off, so B kept its copy for good (#2193).
+  it("LNK-2: unsharing while the other household is down is told to it once it's back", async () => {
+    const id = await sharedAlbum(
+      "Ski trip",
+      "0190f3a0-0000-7000-8000-00000000a500",
+      "0190f3a0-0000-7000-8000-00000000be50",
+    );
+    expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    const shared = async () =>
+      (await listLinks(db, seed.admin)).find((link) => link.id === sharing)?.sharedAlbumIds;
+    expect(await shared()).toContain(id);
+
+    await unshareAlbum(db, seed.admin, sharing, id);
+    expect(await shared()).not.toContain(id);
+    const down: typeof fetch = () => Promise.reject(new TypeError("unreachable"));
+    expect(await sendDueAlbumShares(db, { fetch: down })).toEqual({ sent: 0, failed: 1 });
+    expect(await shared()).not.toContain(id);
+    // Not before its wait is over.
+    expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 0, failed: 0 });
+    expect(await copies(id)).toBe(1);
+    const due = () =>
+      db.linkAlbumShare.updateMany({ where: { albumId: id }, data: { nextSendAt: new Date(0) } });
+    await due();
+    expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    expect(await copies(id)).toBe(0);
+    expect(await db.linkAlbumShare.count({ where: { albumId: id } })).toBe(0);
+  });
+
+  it("LNK-2: sharing again before the other household has heard keeps it shared", async () => {
+    const id = await sharedAlbum(
+      "Ski club",
+      "0190f3a0-0000-7000-8000-00000000a600",
+      "0190f3a0-0000-7000-8000-00000000be60",
+    );
+    const copy = () =>
+      db.album.findFirst({ where: { linkedRemoteId: id, deletedAt: null }, select: { id: true } });
+    await sendDueAlbumShares(db, { fetch: network });
+    const before = await copy();
+    expect(before).not.toBeNull();
+    const down: typeof fetch = () => Promise.reject(new TypeError("unreachable"));
+    await unshareAlbum(db, seed.admin, sharing, id);
+    await sendDueAlbumShares(db, { fetch: down });
+    await shareAlbum(db, seed.admin, sharing, id);
+    expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    // Never removed there: the same copy, pushed again.
+    expect(await copy()).toEqual(before);
+
+    // Shared again while the removal is on its way: that ends first, and the next push makes the copy again.
+    await unshareAlbum(db, seed.admin, sharing, id);
+    const racing: typeof fetch = async (input, init) => {
+      await shareAlbum(db, seed.admin, sharing, id);
+      return network(input, init);
+    };
     expect(await sendDueAlbumShares(db, { fetch: racing })).toEqual({ sent: 1, failed: 0 });
-    expect(unshared).toBe(true);
-    expect(await copies(winterId)).toBe(0);
+    expect(await copy()).toBeNull();
+    expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    expect(await copy()).not.toBeNull();
+    await unshareAlbum(db, seed.admin, sharing, id);
+    await sendDueAlbumShares(db, { fetch: network });
+    expect(await copies(id)).toBe(0);
+  });
+
+  // B may have unlinked while A was off. Only its Lantern's own word ends the trying: a proxy in front of a stopped one,
+  // or a version from before albums, answers 404 as well.
+  it("LNK-2: a removal is tried until the other household's Lantern takes it or has no such link", async () => {
+    const answers: [() => Response, boolean][] = [
+      [() => new Response("<h1>Not found</h1>", { status: 404 }), false],
+      [() => problem(403, "not_in_plan"), false],
+      [() => problem(401, "link_bad_signature"), false],
+      [() => problem(401, "link_unknown"), true],
+      [() => problem(404, "not_found"), true],
+      // A version from before #2193 takes the same body, and answers as this one does.
+      [() => new Response(null, { status: 204 }), true],
+    ];
+    const id = await sharedAlbum(
+      "Lake",
+      "0190f3a0-0000-7000-8000-00000000a700",
+      "0190f3a0-0000-7000-8000-00000000be70",
+    );
+    for (const [answer, over] of answers) {
+      await shareAlbum(db, seed.admin, sharing, id);
+      await unshareAlbum(db, seed.admin, sharing, id);
+      const bodies: unknown[] = [];
+      const answering: typeof fetch = async (input, init) => {
+        bodies.push(await new Request(input, init).json());
+        return answer();
+      };
+      expect(await sendDueAlbumShares(db, { fetch: answering })).toEqual(
+        over ? { sent: 1, failed: 0 } : { sent: 0, failed: 1 },
+      );
+      expect(bodies).toEqual([{ albumId: id }]);
+      expect(await db.linkAlbumShare.count({ where: { albumId: id } })).toBe(over ? 0 : 1);
+    }
+  });
+
+  // B moved to the free plan, which refuses pushes. Refusing the removal too kept A asking, and saying it can't reach B,
+  // for as long as the two were linked.
+  it("LNK-2: a household on the free plan still hears that an album stopped", async () => {
+    const id = await sharedAlbum(
+      "Harbour",
+      "0190f3a0-0000-7000-8000-00000000a800",
+      "0190f3a0-0000-7000-8000-00000000be80",
+    );
+    await sendDueAlbumShares(db, { fetch: network });
+    expect(await copies(id)).toBe(1);
+    vi.stubEnv("APP_PLAN", "free");
+    try {
+      await db.linkAlbumShare.updateMany({
+        where: { albumId: id },
+        data: { nextSendAt: new Date(0) },
+      });
+      expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 0, failed: 1 });
+      await unshareAlbum(db, seed.admin, sharing, id);
+      expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 1, failed: 0 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(await copies(id)).toBe(0);
+    expect(await db.linkAlbumShare.count({ where: { albumId: id } })).toBe(0);
   });
 
   // Settings shows each link's shares both ways, and whether the other household is answering; the senders wrote the
@@ -289,8 +434,14 @@ describe("sharing an album with a linked household", () => {
     expect(healthy?.errorCode).toBeNull();
   });
 
-  it("LNK-2: unlinking removes the linked albums on both sides", async () => {
-    await removeLink(db, seed.admin, sharing, { fetch: network });
+  it("LNK-2: unlinking removes the linked albums on both sides, and a removal still to be sent", async () => {
+    await unshareAlbum(db, seed.admin, sharing, summerId);
+    // Unlinked while the removal was on its way, which the run must get over.
+    const racing: typeof fetch = async (input, init) => {
+      await removeLink(db, seed.admin, sharing, { fetch: network });
+      return network(input, init);
+    };
+    expect(await sendDueAlbumShares(db, { fetch: racing })).toEqual({ sent: 1, failed: 0 });
     expect(await linkedAlbums()).toEqual([]);
     expect(await db.linkAlbumShare.count()).toBe(0);
   });
