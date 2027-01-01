@@ -1,5 +1,5 @@
-// route.int.test.ts: GET /api/v1/storage: admins only (401 without a session, 403 for an adult, a child, and a
-// display); an admin gets the usage of the data directory set for the test, under the household's default threshold.
+// route.int.test.ts: GET /api/v1/storage: for admins only, the usage of the data directory set for the test under the
+// household's default threshold, and on a hosted household the limit on uploaded photos in place of the disk.
 
 process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
@@ -50,5 +50,26 @@ describe("/api/v1/storage", () => {
     });
     expect(usage.disk?.totalBytes).toBeGreaterThan(0);
     expect(usage.warning).toBe((usage.disk?.usedPercent ?? 0) >= 90);
+    expect(usage.limit).toBeUndefined();
   });
+
+  // An admin of either plan is sent here by a refused upload, the free one included.
+  it.each(["free", "full"])(
+    "HOST-1: answers the limit, and no disk, on the %s plan",
+    async (plan) => {
+      vi.stubEnv("APP_PLAN", plan);
+      try {
+        expect((await call(GET, "GET", "/api/v1/storage", { principal: seed.adult })).status).toBe(
+          403,
+        );
+        const response = await call(GET, "GET", "/api/v1/storage", { principal: seed.admin });
+        expect(response.status).toBe(200);
+        const usage = storageUsageSchema.parse(await response.json());
+        expect(usage.disk).toBeNull();
+        expect(usage.limit).toMatchObject({ totalBytes: 1_000_000_000, usedBytes: 0 });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 });

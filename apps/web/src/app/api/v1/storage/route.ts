@@ -1,5 +1,5 @@
-// route.ts: GET /api/v1/storage: how much disk Lantern uses, and whether the disk is past the household's warning
-// threshold; for Settings → Storage and the app's top bar.
+// route.ts: GET /api/v1/storage: how much disk Lantern uses, or how much of their limit uploaded photos take,
+// and whether it's past the household's warning threshold; for Settings → Storage and the app's top bar.
 
 import { getDb, getStorageUsage } from "@app/core";
 import type { StorageUsage } from "@app/shared";

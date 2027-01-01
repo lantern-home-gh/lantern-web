@@ -1,16 +1,17 @@
 // usage.ts: how much disk Lantern uses, for Settings → Storage and the admins' warning: its photos by source, its
-// backups, and the data disk's free space, against the household's threshold.
+// backups, and the data disk's free space or the limit on uploaded photos, against the household's threshold.
 
 // Photos are measured by the bytes their rows record, not by walking photos/, so the check the app's top bar makes is
 // one query however large the library grows. See docs/decisions/605-storage-usage.md.
 
 import { statfs } from "node:fs/promises";
-import type { StorageUsage } from "@app/shared";
+import type { StorageLimit, StorageUsage } from "@app/shared";
 import { backupDirectory, listBackups } from "../backups/backups";
 import type { Db } from "../db";
 import { getHouseholdSettings } from "../household/household";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
+import { storageLimit, uploadedPhotos } from "./limit";
 
 /** What one source's photos take. */
 type PhotoUsage = StorageUsage["photos"][number];
@@ -26,7 +27,7 @@ export type StatDisk = (directory: string) => Promise<DiskSpace>;
 
 /** Where to look, and how. */
 export interface StorageUsageOptions {
-  /** The environment, for APP_DATA_DIR; the process's own by default. */
+  /** The environment, for APP_DATA_DIR, APP_PLAN, and APP_STORAGE_LIMIT_MB; the process's own by default. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Reads the disk; `statfs` by default. */
   readonly statDisk?: StatDisk;
@@ -46,16 +47,37 @@ export async function statDisk(directory: string): Promise<DiskSpace> {
 }
 
 /**
+ * How much of a limit is used.
+ *
+ * @param totalBytes - The limit.
+ * @param uploads - What counts, by kind.
+ * @param warningPercent - The household's threshold.
+ * @returns The limit as the wire carries it.
+ */
+function limitUsage(
+  totalBytes: number,
+  uploads: StorageLimit["uploads"],
+  warningPercent: number,
+): StorageLimit {
+  const usedBytes = Object.values(uploads).reduce((sum, { bytes }) => sum + bytes, 0);
+  const usedPercent = Math.min(100, Math.floor((100 * usedBytes) / totalBytes));
+  return { totalBytes, usedBytes, usedPercent, warning: usedPercent >= warningPercent, uploads };
+}
+
+/**
  * How much disk Lantern uses. Photos are the ready ones kept here, neither deleted nor hidden, recipe photos among
  * them, each counted by the bytes its renditions take; a deleted photo's files stay until the purge, and only the
  * disk's free space shows them, while a hidden one's are deleted as it's hidden (#1209).
  *
+ * A hosted household shares its server's disk with others, so the disk is never read for one (HOST-1): it has the limit
+ * on uploaded photos instead. A self-hosted install that sets a limit has both.
+ *
  * @param db - The database.
  * @param principal - Admins only.
  * @param options - The environment and the disk reader.
- * @returns The photos by source, the backups, the disk (null when it can't be read), and whether the disk is past the
- *   household's threshold.
- * @throws ForbiddenError for anyone but an admin.
+ * @returns The photos by source, the backups, the disk (null when it can't be read, or isn't the household's),
+ *   the limit where there is one, and whether either is past the household's threshold.
+ * @throws ForbiddenError for anyone but an admin; Error when APP_STORAGE_LIMIT_MB isn't a size.
  */
 export async function getStorageUsage(
   db: Db,
@@ -64,7 +86,10 @@ export async function getStorageUsage(
 ): Promise<StorageUsage> {
   authorize(principal, "settings.manage");
   const env = options.env ?? process.env;
-  const [photos, backups, disk, settings] = await Promise.all([
+  const limitBytes = storageLimit(env);
+  // Any plan, a mistyped one too, as storageLimit reads it.
+  const hosted = (env.APP_PLAN ?? "") !== "";
+  const [photos, backups, disk, settings, uploads] = await Promise.all([
     db.photo.groupBy({
       by: ["source"],
       where: { storage: "local", status: "ready", deletedAt: null, hidden: false },
@@ -73,8 +98,9 @@ export async function getStorageUsage(
       orderBy: { source: "asc" },
     }),
     listBackups(backupDirectory(env)),
-    (options.statDisk ?? statDisk)(env.APP_DATA_DIR ?? "/data").catch(() => null),
+    hosted ? null : (options.statDisk ?? statDisk)(env.APP_DATA_DIR ?? "/data").catch(() => null),
     getHouseholdSettings(db),
+    limitBytes === null ? null : uploadedPhotos(db),
   ]);
   const usedPercent =
     disk === null || disk.totalBytes <= 0
@@ -99,6 +125,9 @@ export async function getStorageUsage(
       bytes: backups.reduce((sum, backup) => sum + backup.bytes, 0),
     },
     disk: disk === null || usedPercent === null ? null : { ...disk, usedPercent },
+    ...(limitBytes === null || uploads === null
+      ? {}
+      : { limit: limitUsage(limitBytes, uploads, settings.storageWarningPercent) }),
     warningPercent: settings.storageWarningPercent,
     warning: usedPercent !== null && usedPercent >= settings.storageWarningPercent,
   };

@@ -502,18 +502,20 @@ export function useKeyHealth(enabled: boolean) {
 }
 
 /**
- * How much disk Lantern uses (`/storage`, PHO-6); admins only. A disk fills slowly, so it is read again only every
- * few minutes, when a screen asks; a threshold changed in Settings refreshes it through its `household` key.
+ * How full Lantern's storage is (`/storage`, PHO-6); admins only. It fills slowly, so it is read again only every few
+ * minutes, when a screen asks; a threshold changed in Settings refreshes it through its `household` key.
  *
  * @param enabled - Whether to ask (false for anyone but an admin, who would get a 403).
+ * @param staleTime - How old an answer may be as the caller opens, in milliseconds: five minutes by default, for the top
+ *   bar, and 0 for the Storage screen, where someone may have just made room.
  * @returns The query.
  */
-export function useStorageUsage(enabled: boolean) {
+export function useStorageUsage(enabled: boolean, staleTime: number = 5 * 60_000) {
   return useQuery<StorageUsage>({
     queryKey: queryKeys.storage,
     queryFn: ({ signal }) => apiFetch(storageUsageSchema, "/storage", { signal }),
     enabled,
-    staleTime: 5 * 60_000,
+    staleTime,
   });
 }
 

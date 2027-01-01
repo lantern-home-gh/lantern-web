@@ -508,7 +508,7 @@
       "backups": "Backups",
       "backupsDescription": "Nightly copies of everything, and Back up now",
       "storage": "Storage",
-      "storageDescription": "How much disk photos and backups take, and the warning",
+      "storageDescription": "How full Lantern's storage is, and when admins are warned",
       "products": "Products",
       "productsDescription": "What the household buys: categories, names, and merges",
       "stores": "Stores",
@@ -2407,6 +2407,22 @@
       "diskUsed": "{percent}% of the disk used",
       "diskFree": "{free} free of {total}",
       "diskUnknown": "Lantern can't read how full the disk is.",
+      "limitWarning": "Uploaded photos take {percent}% of the room they have. A photo that doesn't fit is refused, and everything else keeps working.",
+      "limitUsed": "{percent}% used by uploaded photos",
+      "limitLeft": "{left} left of {total}",
+      "limitCounts": "Only photos people upload count. Photos from Immich, photos that come with an imported recipe, link previews, receipts, and backups don't.",
+      "uploads": "Uploaded photos",
+      "uploadKinds": {
+        "family": "Photos your family sent",
+        "waiting": "Photos waiting for approval",
+        "recipes": "Recipe photos",
+        "avatars": "People's pictures"
+      },
+      "room": "Make room for more photos",
+      "roomDecline": "In Photos, decline a photo under Sent by family. Its room is free right away.",
+      "roomHide": "In Photos, open a photo in From family and hide it. Lantern deletes it for good, and its room is free right away.",
+      "roomReplaced": "Remove a person's picture or a recipe's photo. Its room is free within 2 days, once Lantern has cleaned up overnight. A picture you've already replaced takes up room until then too.",
+      "roomFamily": "Photos your family sent still count. To hide or decline them, you need Lantern Full.",
       "photos": "Photos",
       "noPhotos": "None yet",
       "sources": {
@@ -2420,11 +2436,12 @@
       "backups": "Backups",
       "backupCount": "{count, plural, =0 {None yet} one {# copy} other {# copies}}",
       "threshold": "Warning",
-      "thresholdDescription": "Admins see a warning in the top bar once the disk is this full.",
-      "thresholdLabel": "Warn when the disk is",
+      "thresholdDescription": "Admins see a warning in the top bar once storage is this full.",
+      "thresholdLabel": "Warn when storage is",
       "thresholdChoice": "{percent}% full",
       "thresholdFailed": "Lantern couldn't save that. Try again in a moment.",
-      "notice": "Disk {percent}% full"
+      "notice": "Disk {percent}% full",
+      "limitNotice": "Photo storage {percent}% full"
     },
     "home": {
       "title": "Home",

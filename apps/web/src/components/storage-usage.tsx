@@ -1,28 +1,165 @@
-// storage-usage.tsx: how much disk Lantern uses, as Settings → Storage shows it (the disk's fill, the photos by source,
-// and the backups), and the warning admins see in the top bar once the disk is past the household's threshold.
+// storage-usage.tsx: how full Lantern's storage is, as Settings → Storage shows it (uploaded photos against their limit,
+// and the disk with what's on it), and the warning admins see in the top bar past the household's threshold.
 "use client";
 
-import type { StorageUsage } from "@app/shared";
+import type { StorageLimit, StorageUsage } from "@app/shared";
 import { TriangleAlertIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { LIST_CARD } from "@/components/settings-section";
+import type { ReactNode } from "react";
+import { LIST_CARD, SettingsSection } from "@/components/settings-section";
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { formatBytes } from "@/lib/format-bytes";
 import { cn } from "@/lib/utils";
 
+/** What counts toward a limit, in the order it's listed: first what an adult can make room with at once. */
+const UPLOAD_KINDS = ["waiting", "family", "recipes", "avatars"] as const;
+
 export interface StorageUsageViewProps {
   readonly usage: StorageUsage;
+  /** What says the household's plan has no photo library; left out where it has one. */
+  readonly libraryOff?: ReactNode;
 }
 
-/** The usage: the warning when there is one, the disk as a bar, then a row per photo source and one for backups. */
-export function StorageUsageView({ usage }: StorageUsageViewProps) {
+/**
+ * The usage: the limit on uploaded photos where there is one, then the disk where it's the household's own. A hosted
+ * household has only the limit, and most self-hosted installs only the disk.
+ *
+ * @param props - The usage, and the plan's notice.
+ * @param props.usage - What the server answered.
+ * @param props.libraryOff - The plan's notice where it has no photo library: the ways to make room there are then left
+ *   out, and the notice shows if family photos still count.
+ */
+export function StorageUsageView({ usage, libraryOff }: StorageUsageViewProps) {
+  const { limit } = usage;
+  return (
+    <div className="flex flex-col gap-4">
+      {limit !== undefined && <LimitUsage limit={limit} libraryOff={libraryOff} />}
+      {/* Beside a limit, no disk means a hosted server's, which isn't the household's to see. */}
+      {(limit === undefined || usage.disk !== null) && <DiskUsage usage={usage} />}
+    </div>
+  );
+}
+
+/** The limit: how full it is, what counts and how much of each, and how to make room. */
+function LimitUsage({
+  limit,
+  libraryOff,
+}: {
+  readonly limit: StorageLimit;
+  readonly libraryOff: ReactNode;
+}) {
+  const t = useTranslations("app.storage");
+  const locale = useLocale();
+  const { uploads } = limit;
+  const kinds = UPLOAD_KINDS.filter((kind) => uploads[kind].count > 0);
+  const hasLibrary = libraryOff === undefined;
+  // After a move to the free plan, family photos still count, where nobody can hide or decline them.
+  const outOfReach = !hasLibrary && uploads.family.count + uploads.waiting.count > 0;
+  return (
+    <>
+      {limit.warning && <FullAlert>{t("limitWarning", { percent: limit.usedPercent })}</FullAlert>}
+      <FillBar
+        used={t("limitUsed", { percent: limit.usedPercent })}
+        left={t("limitLeft", {
+          left: formatBytes(limit.totalBytes - limit.usedBytes, locale),
+          total: formatBytes(limit.totalBytes, locale),
+        })}
+        percent={limit.usedPercent}
+        warning={limit.warning}
+      />
+      <p className="text-body text-text-muted">{t("limitCounts")}</p>
+      <ul aria-label={t("uploads")} className={LIST_CARD}>
+        {kinds.length === 0 ? (
+          <UsageRow title={t("uploads")} description={t("noPhotos")} bytes={null} />
+        ) : (
+          kinds.map((kind) => (
+            <UsageRow
+              key={kind}
+              title={t(`uploadKinds.${kind}`)}
+              description={t("photoCount", { count: uploads[kind].count })}
+              bytes={uploads[kind].bytes}
+            />
+          ))
+        )}
+      </ul>
+      <SettingsSection title={t("room")}>
+        <ul className="flex list-disc flex-col gap-2 pl-5 text-body">
+          {hasLibrary && (
+            <>
+              <li>{t("roomDecline")}</li>
+              <li>{t("roomHide")}</li>
+            </>
+          )}
+          <li>{t("roomReplaced")}</li>
+          {outOfReach && <li>{t("roomFamily")}</li>}
+        </ul>
+      </SettingsSection>
+      {outOfReach && libraryOff}
+    </>
+  );
+}
+
+/** The disk: how full it is, then a row per photo source and one for backups. */
+function DiskUsage({ usage }: { readonly usage: StorageUsage }) {
   const t = useTranslations("app.storage");
   const locale = useLocale();
   const { disk } = usage;
-  // A row's size; none for a row with nothing in it, which says "None yet" instead.
-  const row = (key: string, title: string, description: string, bytes: number | null) => (
-    <Item key={key} className="rounded-none" render={<li />}>
+  return (
+    <>
+      <p className="text-body text-text-muted">{t("intro")}</p>
+      {usage.warning && disk !== null && (
+        <FullAlert>{t("warning", { percent: disk.usedPercent })}</FullAlert>
+      )}
+      {disk === null ? (
+        <p className="text-body text-text-muted">{t("diskUnknown")}</p>
+      ) : (
+        <FillBar
+          used={t("diskUsed", { percent: disk.usedPercent })}
+          left={t("diskFree", {
+            free: formatBytes(disk.freeBytes, locale),
+            total: formatBytes(disk.totalBytes, locale),
+          })}
+          percent={disk.usedPercent}
+          warning={usage.warning}
+        />
+      )}
+      <ul aria-label={t("title")} className={LIST_CARD}>
+        {usage.photos.length === 0 ? (
+          <UsageRow title={t("photos")} description={t("noPhotos")} bytes={null} />
+        ) : (
+          usage.photos.map((group) => (
+            <UsageRow
+              key={group.source}
+              title={t(`sources.${group.source}`)}
+              description={t("photoCount", { count: group.count })}
+              bytes={group.bytes}
+            />
+          ))
+        )}
+        <UsageRow
+          title={t("backups")}
+          description={t("backupCount", { count: usage.backups.count })}
+          bytes={usage.backups.count === 0 ? null : usage.backups.bytes}
+        />
+      </ul>
+    </>
+  );
+}
+
+/** What one kind of file takes; no size for a row with nothing in it, which says "None yet" instead. */
+function UsageRow({
+  title,
+  description,
+  bytes,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly bytes: number | null;
+}) {
+  const locale = useLocale();
+  return (
+    <Item className="rounded-none" render={<li />}>
       <ItemContent>
         <ItemTitle className="text-sm">{title}</ItemTitle>
         <ItemDescription>{description}</ItemDescription>
@@ -34,63 +171,52 @@ export function StorageUsageView({ usage }: StorageUsageViewProps) {
       )}
     </Item>
   );
+}
+
+/** The share used and what's left in words, over a bar that's red past the threshold. */
+function FillBar({
+  used,
+  left,
+  percent,
+  warning,
+}: {
+  readonly used: string;
+  readonly left: string;
+  readonly percent: number;
+  readonly warning: boolean;
+}) {
   return (
-    <div className="flex flex-col gap-4">
-      {usage.warning && disk !== null && (
-        <p
-          role="alert"
-          className="flex items-start gap-2 rounded-card border border-destructive/40 bg-destructive/10 p-3 text-body"
-        >
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
-          {t("warning", { percent: disk.usedPercent })}
-        </p>
-      )}
-      {disk === null ? (
-        <p className="text-body text-text-muted">{t("diskUnknown")}</p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap justify-between gap-x-4 text-body">
-            <span>{t("diskUsed", { percent: disk.usedPercent })}</span>
-            <span className="text-text-muted">
-              {t("diskFree", {
-                free: formatBytes(disk.freeBytes, locale),
-                total: formatBytes(disk.totalBytes, locale),
-              })}
-            </span>
-          </div>
-          {/* The words above say the same, so the bar is for the eye only. */}
-          <div aria-hidden className="h-2 overflow-hidden rounded-full bg-surface-muted">
-            <div
-              className={cn("h-full rounded-full", usage.warning ? "bg-destructive" : "bg-brand")}
-              style={{ width: `${String(disk.usedPercent)}%` }}
-            />
-          </div>
-        </div>
-      )}
-      <ul aria-label={t("title")} className={LIST_CARD}>
-        {usage.photos.length === 0
-          ? row("photos", t("photos"), t("noPhotos"), null)
-          : usage.photos.map((group) =>
-              row(
-                group.source,
-                t(`sources.${group.source}`),
-                t("photoCount", { count: group.count }),
-                group.bytes,
-              ),
-            )}
-        {row(
-          "backups",
-          t("backups"),
-          t("backupCount", { count: usage.backups.count }),
-          usage.backups.count === 0 ? null : usage.backups.bytes,
-        )}
-      </ul>
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap justify-between gap-x-4 text-body">
+        <span>{used}</span>
+        <span className="text-text-muted">{left}</span>
+      </div>
+      {/* The words above say the same, so the bar is for the eye only. */}
+      <div aria-hidden className="h-2 overflow-hidden rounded-full bg-surface-muted">
+        <div
+          className={cn("h-full rounded-full", warning ? "bg-destructive" : "bg-brand")}
+          style={{ width: `${String(percent)}%` }}
+        />
+      </div>
     </div>
   );
 }
 
+/** What being this full means, in a red box. */
+function FullAlert({ children }: { readonly children: ReactNode }) {
+  return (
+    <p
+      role="alert"
+      className="flex items-start gap-2 rounded-card border border-destructive/40 bg-destructive/10 p-3 text-body"
+    >
+      <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+      {children}
+    </p>
+  );
+}
+
 export interface StorageNoticeProps {
-  /** Such as "Disk 93% full". */
+  /** Such as "Disk 93% full", or "Photo storage 93% full" for the limit. */
   readonly text: string;
   /** Opens Settings → Storage. */
   readonly onOpen: () => void;

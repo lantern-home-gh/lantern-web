@@ -77,7 +77,7 @@ Where your Lantern sends them, the household page has **Send usage and error rep
 |**Inbox**|The household's mailbox for invites ([Setting up the household's inbox](../setup/inbox.md)).|
 |**Linked households**|Sharing with another family's Lantern ([Linking with another household](../setup/linked-households.md)).|
 |**AI**|The AI provider, or none ([Setting up AI](../setup/ai.md)).|
-|**Backups** and **Storage**|The nightly backups, **Back up now**, and how full the disk is ([Backups and storage](../backups.md)).|
+|**Backups** and **Storage**|The nightly backups, **Back up now**, and how full the disk is, or how much room uploaded photos have left ([Backups and storage](../backups.md)).|
 
 **Displays**, for pairing and setting up wall displays, is in the sidebar itself ([Using a wall display](displays.md)).
 

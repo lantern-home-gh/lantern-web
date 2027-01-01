@@ -1,5 +1,5 @@
-// usage.int.test.ts: storage usage against a real database and data directory: photos summed by source, backups
-// counted from the directory, the disk read, and the warning against the household's threshold.
+// usage.int.test.ts: storage usage against a real database and data directory: the photos, the backups, the disk, and the
+// limit on uploaded photos, with the warnings against the household's threshold.
 
 // The disk is a stand-in, so a test can fill it to any share; one test reads the real one through statfs.
 
@@ -7,9 +7,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mediaKey } from "@app/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb } from "../db";
 import { ForbiddenError } from "../errors";
+import { uuidv7 } from "../ids";
 import type { Principal } from "../principal";
 import { getStorageUsage, type DiskSpace } from "./usage";
 
@@ -149,5 +150,84 @@ describe("getStorageUsage", () => {
     const usage = await getStorageUsage(db, admin, { env });
     expect(usage.disk?.totalBytes).toBeGreaterThan(0);
     expect(usage.disk?.freeBytes).toBeLessThanOrEqual(usage.disk?.totalBytes ?? 0);
+  });
+
+  // The last tests here, since they add uploads and the household's threshold is 70% by now.
+  it("HOST-1: has no limit, and doesn't say one, on a self-hosted install that sets none", async () => {
+    expect(await getStorageUsage(db, admin, { env, statDisk: disk(500) })).not.toHaveProperty(
+      "limit",
+    );
+  });
+
+  it("HOST-1: answers what uploads take of a hosted household's limit, and never reads the disk", async () => {
+    const read = vi.fn(disk(0));
+    const nothing = { count: 0, bytes: 0 };
+    const hosted = (plan: string) =>
+      getStorageUsage(db, admin, { env: { ...env, APP_PLAN: plan }, statDisk: read });
+    expect(await hosted("full")).toMatchObject({
+      disk: null,
+      warning: false,
+      limit: {
+        totalBytes: 1_000_000_000,
+        usedBytes: 0,
+        usedPercent: 0,
+        warning: false,
+        uploads: { family: nothing, waiting: nothing, recipes: nothing, avatars: nothing },
+      },
+    });
+
+    const uploaded = async (source: "picture" | "recipe" | "upload", bytes: number) => {
+      const id = uuidv7();
+      await db.photo.create({
+        data: {
+          id,
+          source,
+          uploaded: true,
+          bytes,
+          displayKey: mediaKey(id, "display", "webp"),
+          thumbKey: mediaKey(id, "thumb", "webp"),
+        },
+      });
+    };
+    await uploaded("upload", 300_000_000);
+    await uploaded("upload", 299_999_999);
+    await uploaded("recipe", 50_000_000);
+    await uploaded("picture", 40_000_000);
+    const link = await db.uploadLink.create({ data: { name: "Grandma", tokenHash: "hash" } });
+    const waiting = { linkId: link.id, file: "a.jpg", mimeType: "image/jpeg" };
+    await db.photoUpload.create({ data: { ...waiting, bytes: 10_000_000 } });
+
+    // One byte short of 70%, the household's threshold.
+    const usage = await hosted("free");
+    expect(usage.limit).toEqual({
+      totalBytes: 1_000_000_000,
+      usedBytes: 699_999_999,
+      usedPercent: 69,
+      warning: false,
+      uploads: {
+        family: { count: 2, bytes: 599_999_999 },
+        waiting: { count: 1, bytes: 10_000_000 },
+        recipes: { count: 1, bytes: 50_000_000 },
+        avatars: { count: 1, bytes: 40_000_000 },
+      },
+    });
+    await uploaded("picture", 1);
+    expect((await hosted("full")).limit).toMatchObject({ usedPercent: 70, warning: true });
+    // A mistyped plan is a hosted household's too.
+    expect((await hosted("fulll")).disk).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("HOST-1: has both the disk and the limit, each with its own warning, on a self-hosted install that sets one", async () => {
+    // The limit was lowered under what's there, so it reads as full and no more.
+    const usage = await getStorageUsage(db, admin, {
+      env: { ...env, APP_STORAGE_LIMIT_MB: "100" },
+      statDisk: disk(900),
+    });
+    expect(usage).toMatchObject({
+      disk: { usedPercent: 10 },
+      warning: false,
+      limit: { totalBytes: 100_000_000, usedBytes: 700_000_000, usedPercent: 100, warning: true },
+    });
   });
 });

@@ -15,6 +15,8 @@ This page helps you choose how to have Lantern Home: on a computer of your own, 
 
 A hosted Lantern connects only to services on the internet. It can't reach anything on your home network, such as an Immich server, an AI model, or Home Assistant, so use those with Lantern on your own computer.
 
+On either hosted plan, your household has 1 GB for the photos people upload: their own pictures, recipe photos, and photos relatives send. Photos from Immich don't count. An admin sees how much is used in **Settings → Storage** ([Room for uploaded photos](../backups.md#room-for-uploaded-photos)).
+
 Hosted or not, it's the same Lantern, and it's open source. Each hosted household has its own copy, with its own database, so your family's things are never stored beside another family's. Hosted households live on Lantern Home's own servers, and Lantern Home doesn't track you, there or anywhere. The one thing Lantern sends it is [usage and error reports](../usage-reports.md), with none of your family's things in them. On Lantern Full an admin can turn them off, and on the free plan they're always on.
 
 ## What the free plan leaves out
@@ -57,6 +59,7 @@ After the move, set these up again:
 - **A second wall display won't pair.** The free plan has one display. Upgrade, or revoke the first under **Displays**.
 - **Lantern Full can't connect to Immich, an AI model, or a list app.** The service is on your home network, where a hosted Lantern can't reach. Give it an address on the internet, or move to your own computer.
 - **After moving, a saved connection fails.** Its key stayed with your hosted Lantern. Enter it again, as in [Moving to self-hosting](#moving-to-self-hosting).
+- **"There's no room for more uploaded photos."** Your household has used its 1 GB. Everything else keeps working. An admin can make room ([Room for uploaded photos](../backups.md#room-for-uploaded-photos)).
 
 ## Next
 

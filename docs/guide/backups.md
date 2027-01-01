@@ -1,6 +1,6 @@
 ---
 title: "Backups and storage"
-description: "How Lantern backs itself up, how to keep a copy somewhere safe, exporting everything, and keeping an eye on the disk."
+description: "How Lantern backs itself up, how to keep a copy somewhere safe, exporting everything, and keeping an eye on the disk and the room for photos."
 sidebar:
   order: 2
 ---
@@ -55,9 +55,33 @@ An export isn't for restoring Lantern. Use the backups for that ([Restoring a ba
 
    You see how full the server's disk is, and how much space the photos and backups take.
 
-2. Under **Warning**, choose how full the disk may get before admins are warned, under **Warn when the disk is**, such as **90% full**.
+2. Under **Warning**, choose how full the disk may get before admins are warned, under **Warn when storage is**, such as **90% full**.
 
 Past that, admins see **Disk** and how full it is at the top of the app. Once the disk is full, Lantern can't save backups or photos. To free space, choose fewer Immich albums ([Photos](use/photos.md)), turn off short videos, or make room on the server.
+
+If your household is hosted by Lantern Home, you see how much room uploaded photos take instead ([below](#room-for-uploaded-photos)).
+
+## Room for uploaded photos
+
+A household hosted by Lantern Home has 1 GB for the photos people upload. On your own server there's no limit unless you set one: put the number of megabytes after `APP_STORAGE_LIMIT_MB=` in `.env`, such as `5000` for 5 GB, and start Lantern again with `docker compose up -d`.
+
+These count:
+
+- pictures people upload of themselves or of someone in the household;
+- recipe photos you upload in a recipe's editor;
+- photos relatives send through an upload link, the ones waiting for approval included.
+
+Photos from Immich don't count. Neither do pictures chosen from **Photos**, photos that come with an imported recipe, link previews, receipts, and backups.
+
+**Settings → Storage** shows how much is used and what takes it. Past the amount you chose under **Warning**, admins see **Photo storage** and how full it is at the top of the app. A photo that doesn't fit is refused, and everything else keeps working.
+
+To make room:
+
+- **Decline a photo** waiting under **Sent by family** in **Photos**. Its room is free right away. With Immich connected, approving it makes room too, since the photo moves to Immich.
+- **Hide a photo** in the **From family** album ([Photos](use/photos.md#look-at-the-photos)). Lantern deletes it for good, and its room is free right away.
+- **Remove a picture or a recipe's photo.** Lantern deletes it overnight, so its room is free within 2 days. One you've replaced goes the same way. If you delete a whole recipe, its photo goes 30 days later, so remove the photo first if you need the room.
+
+On the free plan you can only do the last of these, since the other two need the photo library. If you moved from Lantern Full to free, photos your family sent still count, and you need Lantern Full to hide or decline them.
 
 ## Common problems
 
@@ -65,5 +89,6 @@ Past that, admins see **Disk** and how full it is at the top of the app. Once th
 - **"Lantern couldn't start a backup."** Try again in a moment. If it keeps failing, check the disk isn't full in **Settings → Storage**.
 - **The copy to a USB drive says "Permission denied".** Some files in `data` belong to Lantern, not you. Put `sudo` in front of the copy command, as in the example.
 - **The disk keeps filling up.** Photos usually take the most. **Settings → Storage** shows how much comes from Immich, family uploads, and linked households.
+- **"There's no room for more uploaded photos."** Uploaded photos have used up their limit. An admin can make room ([Room for uploaded photos](#room-for-uploaded-photos)).
 
 **Next:** [Restoring a backup](restore.md).

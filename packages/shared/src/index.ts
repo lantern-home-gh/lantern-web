@@ -228,7 +228,12 @@ export {
   type Backup,
 } from "./api/backups";
 export { integrationsStatusSchema, type IntegrationsStatus } from "./api/integrations";
-export { STORAGE_WARNING_CHOICES, storageUsageSchema, type StorageUsage } from "./api/storage";
+export {
+  STORAGE_WARNING_CHOICES,
+  storageUsageSchema,
+  type StorageLimit,
+  type StorageUsage,
+} from "./api/storage";
 export { KEY_STATES, keyHealthSchema, keysNeedAttention, type KeyHealth } from "./api/key-health";
 export {
   HABIT_LOG_DAYS_BACK,

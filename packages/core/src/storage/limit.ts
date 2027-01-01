@@ -5,6 +5,7 @@
 // adds what counts (avatars, recipes' photos, relatives' photos): an approval swaps an original already counted for its
 // renditions, so it's never refused. See docs/decisions/2102-storage-limit.md.
 
+import type { StorageLimit } from "@app/shared";
 import type { Tx } from "../db";
 import { StorageFullError } from "../errors";
 
@@ -38,23 +39,46 @@ export function storageLimit(env: Env = process.env): number | null {
 }
 
 /**
- * How much the photos people uploaded take: the ones Lantern keeps, and the relatives' originals waiting for an adult.
- * The files of a hidden photo, a declined upload, and one that went to Immich are gone, so none of those count.
+ * What the photos people uploaded take, by kind: the ones Lantern keeps, and the relatives' originals waiting for an
+ * adult. The files of a hidden photo, a declined upload, and one that went to Immich are gone, so none of those count.
  *
  * NOTE: one statement, so an approval that commits meanwhile, which takes an original away and adds its renditions, is
  * counted before or after, never as both or neither.
+ *
+ * NOTE: another source of uploads needs a kind here, or the limit doesn't count it.
+ *
+ * @param tx - The transaction, or the client outside one.
+ * @returns Each kind's count and bytes.
+ */
+export async function uploadedPhotos(tx: Tx): Promise<StorageLimit["uploads"]> {
+  const rows = await tx.$queryRaw<{ kind: string; count: number; bytes: number }[]>`
+    SELECT "source"::text AS "kind", COUNT(*)::int AS "count",
+        COALESCE(SUM("bytes"), 0)::double precision AS "bytes"
+      FROM "photo" WHERE "uploaded" AND NOT "hidden" AND "deleted_at" IS NULL GROUP BY "source"
+    UNION ALL
+    SELECT 'waiting', COUNT(*)::int, COALESCE(SUM("bytes"), 0)::double precision
+      FROM "photo_upload" WHERE "status" = 'waiting'`;
+  const of = (kind: string) => {
+    const row = rows.find((candidate) => candidate.kind === kind);
+    return { count: row?.count ?? 0, bytes: row?.bytes ?? 0 };
+  };
+  return {
+    family: of("upload"),
+    waiting: of("waiting"),
+    recipes: of("recipe"),
+    avatars: of("picture"),
+  };
+}
+
+/**
+ * How much the photos people uploaded take together: the sum of {@link uploadedPhotos}, so a refusal and what Settings →
+ * Storage shows always agree.
  *
  * @param tx - The transaction, or the client outside one.
  * @returns The bytes.
  */
 export async function uploadedBytes(tx: Tx): Promise<number> {
-  const rows = await tx.$queryRaw<{ bytes: number }[]>`
-    SELECT (
-      (SELECT COALESCE(SUM("bytes"), 0) FROM "photo"
-        WHERE "uploaded" AND NOT "hidden" AND "deleted_at" IS NULL)
-      + (SELECT COALESCE(SUM("bytes"), 0) FROM "photo_upload" WHERE "status" = 'waiting')
-    )::double precision AS "bytes"`;
-  return rows[0]?.bytes ?? 0;
+  return Object.values(await uploadedPhotos(tx)).reduce((sum, { bytes }) => sum + bytes, 0);
 }
 
 /**

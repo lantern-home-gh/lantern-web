@@ -1,5 +1,5 @@
-// storage.tsx: Settings → Storage: how much disk Lantern uses (the photos by source, the backups, the disk's free
-// space), and the threshold past which admins see a warning, which the top bar shows too. Admins only.
+// storage.tsx: Settings → Storage: how full the disk is, or the limit on uploaded photos, with what takes the room, and
+// the threshold past which admins see a warning, which the top bar shows too. Admins only.
 "use client";
 
 import { STORAGE_WARNING_CHOICES, type Household, type MeResponse } from "@app/shared";
@@ -7,11 +7,13 @@ import { useTranslations } from "next-intl";
 import { SelectField } from "@/components/select-field";
 import { SettingsSection } from "@/components/settings-section";
 import { StorageNotice, StorageUsageView } from "@/components/storage-usage";
+import { usePlanOffers } from "@/lib/plan";
 import { useHousehold, useStorageUsage } from "@/lib/queries";
 import { useUpdateHousehold } from "@/lib/household-writes";
 import { appPath, navigate } from "../../router";
 import { ScreenTitle } from "../screen-title";
 import { DemoOff } from "../demo-off";
+import { PlanOff } from "../plan-off";
 
 /**
  * The Storage screen.
@@ -23,8 +25,9 @@ export function StorageScreen({ me }: { readonly me: MeResponse }) {
   const t = useTranslations("app.storage");
   const settings = useTranslations("app.settings");
   const isAdmin = me.member?.role === "admin";
-  const usage = useStorageUsage(isAdmin);
+  const usage = useStorageUsage(isAdmin, 0);
   const household = useHousehold();
+  const hasLibrary = usePlanOffers("photos");
   return (
     <section className="flex flex-col gap-4">
       <ScreenTitle
@@ -37,13 +40,17 @@ export function StorageScreen({ me }: { readonly me: MeResponse }) {
         <p className="text-body text-text-muted">{settings("adminOnly")}</p>
       ) : (
         <>
-          <p className="text-body text-text-muted">{t("intro")}</p>
           {usage.isError && (
             <p role="alert" className="text-body text-text-muted">
               {t("unavailable")}
             </p>
           )}
-          {usage.data !== undefined && <StorageUsageView usage={usage.data} />}
+          {usage.data !== undefined && (
+            <StorageUsageView
+              usage={usage.data}
+              libraryOff={hasLibrary ? undefined : <PlanOff feature="photos" />}
+            />
+          )}
           {household.data !== undefined && <WarningThreshold household={household.data} />}
         </>
       )}
@@ -52,20 +59,26 @@ export function StorageScreen({ me }: { readonly me: MeResponse }) {
 }
 
 /**
- * The storage warning in the top bar (PHO-6), opening Settings → Storage: admins only, while the data disk is past the
- * household's threshold.
+ * The storage warning in the top bar (PHO-6), opening Settings → Storage: admins only, while the data disk or the limit on
+ * uploaded photos is past the household's threshold. The disk goes first, since a full one stops everything.
  *
  * @param props - Who is signed in.
  * @param props.isAdmin - Whether they are an admin; no one else may read the usage.
  */
 export function StorageWarning({ isAdmin }: { readonly isAdmin: boolean }) {
   const t = useTranslations("app.storage");
-  const usage = useStorageUsage(isAdmin);
-  const disk = usage.data?.warning === true ? usage.data.disk : null;
-  if (disk === null) return null;
+  const { data } = useStorageUsage(isAdmin);
+  let text: string;
+  if (data?.warning === true && data.disk !== null) {
+    text = t("notice", { percent: data.disk.usedPercent });
+  } else if (data?.limit?.warning === true) {
+    text = t("limitNotice", { percent: data.limit.usedPercent });
+  } else {
+    return null;
+  }
   return (
     <StorageNotice
-      text={t("notice", { percent: disk.usedPercent })}
+      text={text}
       onOpen={() => {
         navigate(appPath("more", "settings", "storage"));
       }}

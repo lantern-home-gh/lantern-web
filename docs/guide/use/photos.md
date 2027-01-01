@@ -105,5 +105,6 @@ Approved photos go:
 - **An approved photo doesn't appear.** With Immich, it shows after the next sync. Choose **Sync now**. If it went back to **Sent by family** with a reason, choose an album under **Where family uploads go**, or check the key's three extra permissions.
 - **"This photo is in Immich's trash."** Someone deleted the same photo in Immich, and Immich won't add it a second time. Restore it from the trash in Immich, then choose **Approve** again. If it was deleted on purpose, choose **Decline**.
 - **"… is larger than 25 MB."** The relative can send a smaller copy, such as a screenshot of it.
+- **A relative sees "The household has no room for more photos right now."** Uploaded photos have used up their limit. Once you've made room, they can send theirs again ([Room for uploaded photos](../backups.md#room-for-uploaded-photos)).
 
 **Next:** [Using a wall display](displays.md).

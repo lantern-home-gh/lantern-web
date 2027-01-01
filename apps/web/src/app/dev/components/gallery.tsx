@@ -3544,11 +3544,38 @@ function StorageSample() {
     disk: { freeBytes: 410_000_000_000, totalBytes: 500_000_000_000, usedPercent: 18 },
     warning: false,
   };
+  // A hosted household's: a limit on uploaded photos, and no disk.
+  const hosted: StorageUsage = {
+    ...roomy,
+    disk: null,
+    limit: {
+      totalBytes: 1_000_000_000,
+      usedBytes: 962_000_000,
+      usedPercent: 96,
+      warning: true,
+      uploads: {
+        family: { count: 410, bytes: 890_000_000 },
+        waiting: { count: 6, bytes: 64_000_000 },
+        recipes: { count: 21, bytes: 7_000_000 },
+        avatars: { count: 4, bytes: 1_000_000 },
+      },
+    },
+  };
   return (
     <div className="flex w-full max-w-lg flex-col gap-6">
       <StorageNotice text="Disk 90% full" onOpen={() => undefined} />
       <StorageUsageView usage={full} />
       <StorageUsageView usage={roomy} />
+      <StorageNotice text="Photo storage 96% full" onOpen={() => undefined} />
+      <StorageUsageView usage={hosted} />
+      <StorageUsageView
+        usage={hosted}
+        libraryOff={
+          <PlanNotice title="Photos come with Lantern Full">
+            The photo library and family upload links need Lantern Full.
+          </PlanNotice>
+        }
+      />
     </div>
   );
 }

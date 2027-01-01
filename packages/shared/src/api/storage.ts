@@ -1,10 +1,10 @@
-// storage.ts: storage usage on the wire: GET /api/v1/storage, what Lantern keeps on disk and how full the disk is,
-// against the household's warning threshold.
+// storage.ts: storage usage on the wire: GET /api/v1/storage, what Lantern keeps on disk, how full the disk is, and what
+// uploaded photos take of their limit, against the household's warning threshold.
 
 import * as z from "zod";
 import { PHOTO_SOURCES } from "./photos";
 
-/** The thresholds Settings → Storage offers, in percent of the data disk used; the household's default is 90. */
+/** The thresholds Settings → Storage offers, in percent used; the household's default is 90. */
 export const STORAGE_WARNING_CHOICES = [70, 80, 90, 95] as const;
 
 /** A count of files and their bytes together. */
@@ -14,7 +14,7 @@ export const storageUsageSchema = z.object({
   /** The photos the household keeps, by source (recipe photos too), only sources that have any. */
   photos: z.array(filesSchema.extend({ source: z.enum([...PHOTO_SOURCES, "recipe", "picture"]) })),
   backups: filesSchema,
-  /** The disk the data directory is on; null when it can't be read. */
+  /** The disk the data directory is on; null when it can't be read, and always on a hosted household (HOST-1). */
   disk: z
     .object({
       freeBytes: z.int().min(0),
@@ -23,10 +23,39 @@ export const storageUsageSchema = z.object({
       usedPercent: z.int().min(0).max(100),
     })
     .nullable(),
-  /** The household's threshold, in percent of the disk used. */
+  /**
+   * The limit on the photos people upload (HOST-1). Left out where there's none, and by a server from before 1.24.
+   */
+  limit: z
+    .object({
+      /** The most they may take. */
+      totalBytes: z.int().min(0),
+      /** What they take; past the limit when it was lowered since. */
+      usedBytes: z.int().min(0),
+      /** The share taken, in whole percent, rounded down, 100 at most. */
+      usedPercent: z.int().min(0).max(100),
+      /** Whether they're at or past the household's threshold. */
+      warning: z.boolean(),
+      /** What counts, which adds up to `usedBytes`. */
+      uploads: z.object({
+        /** Relatives' photos that were approved and kept in Lantern. */
+        family: filesSchema,
+        /** Relatives' photos waiting for an adult. */
+        waiting: filesSchema,
+        /** Recipes' photos people uploaded, not the ones that came with an imported recipe. */
+        recipes: filesSchema,
+        /** Members' pictures people uploaded, not the ones chosen from the library. */
+        avatars: filesSchema,
+      }),
+    })
+    .optional(),
+  /** The household's threshold, in percent used, for the disk and the limit alike. */
   warningPercent: z.int(),
-  /** Whether the disk is at or past the threshold; never while the disk can't be read. */
+  /** Whether the disk is at or past the threshold; never while `disk` is null. The limit has its own. */
   warning: z.boolean(),
 });
 
 export type StorageUsage = z.infer<typeof storageUsageSchema>;
+
+/** What a limit says, where there is one. */
+export type StorageLimit = NonNullable<StorageUsage["limit"]>;
