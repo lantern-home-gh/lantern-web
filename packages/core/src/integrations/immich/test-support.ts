@@ -4,6 +4,7 @@
 // It follows Immich's OpenAPI document (docs/integrations/immich.md): a server before 3.2 refuses 3.2's search filter
 // with a 400, as Immich's validation refuses an unknown property, so a client sending the wrong form fails a test.
 
+import { createHash } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -72,16 +73,24 @@ export function fakeImmich(initial: Partial<Omit<FakeImmichState, "requests">> =
   const handle = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/api/, "");
-    // A multipart upload is kept as its fields (the file as its name and size); anything else sent is JSON.
+    // A multipart upload is kept as its fields (the file as its name, size, and checksum); anything else sent is JSON.
     const multipart =
       request.headers.get("content-type")?.startsWith("multipart/form-data") === true;
     const body: unknown = multipart
       ? Object.fromEntries(
-          // eslint-disable-next-line @typescript-eslint/no-deprecated -- a test fake reading tiny uploads, no stream needed
-          [...(await request.formData()).entries()].map(([key, value]) => [
-            key,
-            typeof value === "string" ? value : { name: value.name, size: value.size },
-          ]),
+          await Promise.all(
+            // eslint-disable-next-line @typescript-eslint/no-deprecated -- a test fake reading tiny uploads, no stream needed
+            [...(await request.formData()).entries()].map(async ([key, value]) => [
+              key,
+              typeof value === "string"
+                ? value
+                : {
+                    name: value.name,
+                    size: value.size,
+                    checksum: fakeChecksum(new Uint8Array(await value.arrayBuffer())),
+                  },
+            ]),
+          ),
         )
       : request.method === "POST" || request.method === "PUT"
         ? await request.json()
@@ -115,10 +124,14 @@ export function fakeImmich(initial: Partial<Omit<FakeImmichState, "requests">> =
       );
     }
     if (path === "/search/metadata" && request.method === "POST") return search(state, body);
-    // Uploads (PHO-8): a new asset in no album, added to one, and described.
+    // Uploads (PHO-8): a new asset in no album, read back, added to one, and described. As in Immich, a file it has
+    // already is a duplicate, whether or not that asset is in the trash.
     if (path === "/assets" && request.method === "POST") {
+      const { checksum } = (body as { assetData: { checksum: string } }).assetData;
+      const twin = state.assets.find((asset) => asset.checksum === checksum);
+      if (twin !== undefined) return Response.json({ id: twin.id, status: "duplicate" });
       const id = `uploaded-${String(state.assets.length + 1)}`;
-      state.assets.push({ id, albumIds: [] });
+      state.assets.push({ id, albumIds: [], checksum });
       return Response.json({ id, status: "created" }, { status: 201 });
     }
     const albumAssets = /^\/albums\/([^/]+)\/assets$/.exec(path);
@@ -138,6 +151,12 @@ export function fakeImmich(initial: Partial<Omit<FakeImmichState, "requests">> =
       );
     }
     const described = /^\/assets\/([^/]+)$/.exec(path);
+    if (described !== null && request.method === "GET") {
+      const asset = state.assets.find((candidate) => candidate.id === described[1]);
+      // The locked folder is kept from every key.
+      if (asset === undefined || asset.visibility === "locked") return notFound("asset.read");
+      return Response.json(assetAnswer(asset));
+    }
     if (described !== null && request.method === "PUT") {
       const index = state.assets.findIndex((asset) => asset.id === described[1]);
       const asset = state.assets[index];
@@ -195,6 +214,43 @@ function notFound(permission: string): Response {
 }
 
 /**
+ * A file's checksum as Immich reports it, which an asset a test sets needs for an upload of its file to be a duplicate.
+ *
+ * @param bytes - The file.
+ * @returns Its SHA-1, base64.
+ */
+export function fakeChecksum(bytes: Uint8Array): string {
+  return createHash("sha1").update(bytes).digest("base64");
+}
+
+/**
+ * An asset as Immich answers it, in a search and by itself.
+ *
+ * @param asset - The fake's asset.
+ * @returns Its `AssetResponseDto`, the fields Lantern reads.
+ */
+function assetAnswer(asset: FakeAsset) {
+  return {
+    id: asset.id,
+    type: asset.type ?? "IMAGE",
+    fileCreatedAt: asset.fileCreatedAt ?? "2031-02-14T09:30:00.000Z",
+    checksum: asset.checksum ?? `sum-${asset.id}`,
+    originalMimeType: asset.mimeType ?? "image/jpeg",
+    updatedAt: UPDATED,
+    isTrashed: asset.isTrashed ?? false,
+    visibility: asset.visibility ?? "timeline",
+    duration:
+      asset.type === "VIDEO" ? (asset.duration === undefined ? 12_000 : asset.duration) : null,
+    exifInfo: {
+      description: asset.description ?? null,
+      fileSizeInByte: asset.fileSize ?? null,
+      exifImageWidth: asset.width ?? null,
+      exifImageHeight: asset.height ?? null,
+    },
+  };
+}
+
+/**
  * The search: one album's assets of a type, a page at a time, by page number before 3.2 and by either form after.
  *
  * @param state - The fake's state.
@@ -229,24 +285,7 @@ function search(state: FakeImmichState, raw: unknown): Response {
       (type === undefined || (asset.type ?? "IMAGE") === type) &&
       asset.isTrashed !== true,
   );
-  const items = matches.slice(start, start + size).map((asset) => ({
-    id: asset.id,
-    type: asset.type ?? "IMAGE",
-    fileCreatedAt: asset.fileCreatedAt ?? "2031-02-14T09:30:00.000Z",
-    checksum: asset.checksum ?? `sum-${asset.id}`,
-    originalMimeType: asset.mimeType ?? "image/jpeg",
-    updatedAt: UPDATED,
-    isTrashed: asset.isTrashed ?? false,
-    visibility: asset.visibility ?? "timeline",
-    duration:
-      asset.type === "VIDEO" ? (asset.duration === undefined ? 12_000 : asset.duration) : null,
-    exifInfo: {
-      description: asset.description ?? null,
-      fileSizeInByte: asset.fileSize ?? null,
-      exifImageWidth: asset.width ?? null,
-      exifImageHeight: asset.height ?? null,
-    },
-  }));
+  const items = matches.slice(start, start + size).map(assetAnswer);
   const more = start + size < matches.length;
   return Response.json({
     albums: { items: [], count: 0, total: 0, facets: [] },

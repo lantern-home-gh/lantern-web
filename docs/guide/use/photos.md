@@ -103,6 +103,7 @@ Approved photos go:
 - **A photo is missing.** It isn't in a chosen album, or it was hidden. Photos Lantern can't read are left out.
 - **"This link doesn't work any more."** The relative's link expired or was revoked. Make them a new one.
 - **An approved photo doesn't appear.** With Immich, it shows after the next sync. Choose **Sync now**. If it went back to **Sent by family** with a reason, choose an album under **Where family uploads go**, or check the key's three extra permissions.
+- **"This photo is in Immich's trash."** Someone deleted the same photo in Immich, and Immich won't add it a second time. Restore it from the trash in Immich, then choose **Approve** again. If it was deleted on purpose, choose **Decline**.
 - **"… is larger than 25 MB."** The relative can send a smaller copy, such as a screenshot of it.
 
 **Next:** [Using a wall display](displays.md).

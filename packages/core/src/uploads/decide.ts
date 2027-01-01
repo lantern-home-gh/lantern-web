@@ -18,13 +18,17 @@ import { uuidv7 } from "../ids";
 import { renderPhoto } from "../images/photo";
 import { UnreadableImageError } from "../images/process";
 import { sendJob } from "../jobs/queue";
+import { createLogger } from "../logger";
 import { authorize } from "../permissions";
 import { displayRenditionSize } from "../photos/display-size";
 import type { Principal } from "../principal";
+import { recordServerError } from "../reports/outbox";
 import { readUploadFile, removeUploadFile } from "./files";
 
 /** The queue of approvals the worker carries out. */
 export const APPROVE_UPLOAD_QUEUE = "approve-upload";
+
+const logger = createLogger("uploads");
 
 /** What an approval job carries. */
 export interface ApproveUploadJob {
@@ -133,9 +137,11 @@ export async function declineUpload(
 export type SendApproval = (queue: string, data: ApproveUploadJob) => Promise<unknown>;
 
 /**
- * Takes an approval back, so the upload waits for an adult again.
+ * Takes an approval back, so the upload waits for an adult again. Only one still waiting: a failure can arrive after the
+ * approval was saved (a commit whose answer was lost), and an approved upload must keep who decided it and no reason.
  *
- * Side effects: clears who decided and when, and sets the reason; publishes an `upload` notice.
+ * Side effects: clears who decided and when, and sets the reason; publishes an `upload` notice. Nothing for an upload
+ * no longer waiting.
  *
  * @param db - The database client.
  * @param uploadId - The upload.
@@ -143,12 +149,37 @@ export type SendApproval = (queue: string, data: ApproveUploadJob) => Promise<un
  */
 async function takeBack(db: Db, uploadId: string, errorCode: string | null): Promise<void> {
   await db.$transaction(async (tx) => {
-    await tx.photoUpload.update({
-      where: { id: uploadId },
+    const { count } = await tx.photoUpload.updateMany({
+      where: { id: uploadId, status: "waiting" },
       data: { errorCode, decidedAt: null, decidedById: null },
     });
-    await publishChange(tx, ["upload"], [uploadId]);
+    if (count > 0) await publishChange(tx, ["upload"], [uploadId]);
   });
+}
+
+/**
+ * Removes an approved upload's original, once its photo is saved elsewhere. The approval stands whatever happens here:
+ * a file left behind takes only space, so a failure is logged and reported rather than thrown.
+ *
+ * Side effects: deletes the file; on a failure, logs it and keeps a server error report while the household sends them.
+ *
+ * @param db - The database client.
+ * @param upload - The approved upload.
+ * @param upload.id - Its id.
+ * @param upload.file - Its file's name.
+ * @param env - The environment, for APP_DATA_DIR.
+ */
+async function removeOriginal(
+  db: Db,
+  upload: { readonly id: string; readonly file: string },
+  env: Readonly<Record<string, string | undefined>> | undefined,
+): Promise<void> {
+  try {
+    await removeUploadFile(upload.file, env);
+  } catch (error) {
+    logger.error({ err: error, uploadId: upload.id }, "Couldn't remove an approved upload's file");
+    await recordServerError(() => db, error, APPROVE_UPLOAD_QUEUE);
+  }
 }
 
 /**
@@ -235,7 +266,10 @@ export async function approveUpload(
  * sync, which runs next. Otherwise it's rendered as any library photo is and kept in Lantern's From family album, made
  * the first time, with the note as its caption.
  *
- * Network calls: with Immich, three calls to it (upload, add to the album, describe).
+ * The original is deleted only once Immich has answered that it holds the photo outside its trash. Until then it may be
+ * the only copy, so an answer that's missing, unclear, or "in the trash" puts the upload back in the queue instead.
+ *
+ * Network calls: with Immich, four calls to it (upload, read back, add to the album, describe).
  *
  * Side effects: writes the photo's files and row, the album and its link, and sets the upload `approved` with its
  * photo; publishes `photo`, `album`, and `upload` notices; deletes the uploaded file. A failure clears the decision and
@@ -294,6 +328,10 @@ export async function runUploadApproval(
           createdAt: toInstant(upload.createdAt),
           deviceAssetId: upload.id,
         });
+        // Immich answers a file it already has with that asset, even one in its trash, which it deletes for good later
+        // and no listing shows meanwhile. Asked for every upload rather than only a duplicate: the file here goes on
+        // this answer alone.
+        if (await client.isTrashed(assetId)) return await fail("immich_trashed");
         await client.addToAlbum(album.immichAlbumId, [assetId]);
         if (upload.note !== null) await client.setDescription(assetId, upload.note);
       } catch (error) {
@@ -314,7 +352,7 @@ export async function runUploadApproval(
         });
         await publishChange(tx, ["upload", "immich"], [uploadId]);
       });
-      await removeUploadFile(upload.file, deps.env);
+      await removeOriginal(db, upload, deps.env);
       return "approved";
     }
     let rendered: Awaited<ReturnType<typeof renderPhoto>>;
@@ -377,7 +415,7 @@ export async function runUploadApproval(
       await removePhotoFiles(id, deps.env);
       throw error;
     }
-    await removeUploadFile(upload.file, deps.env);
+    await removeOriginal(db, upload, deps.env);
     return "approved";
   } catch (error) {
     await fail("internal").catch(() => undefined);

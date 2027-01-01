@@ -144,6 +144,11 @@ export interface ImmichClient {
   clip(assetId: string): Promise<ImmichImage>;
   /** Uploads a photo (`asset.upload`); answers its asset's id, an existing one's for a duplicate. */
   uploadAsset(upload: ImmichUpload): Promise<string>;
+  /**
+   * Whether an asset is in Immich's trash, which Immich empties after a while (`asset.read`). An upload's duplicate can
+   * be: Immich looks for the same file there too (#2157). `immich_not_found` for one that's gone or in the locked folder.
+   */
+  isTrashed(assetId: string): Promise<boolean>;
   /** Adds assets to an album (`albumAsset.create`); one already in it is no failure. */
   addToAlbum(albumId: string, assetIds: readonly string[]): Promise<void>;
   /** Sets an asset's description, Lantern's caption (`asset.update`). */
@@ -403,6 +408,12 @@ export function createImmichClient(
       form.append("fileModifiedAt", upload.createdAt.toString());
       const created = await json(uploadedSchema, "/assets", { method: "POST", form });
       return created.id;
+    },
+
+    isTrashed: async (assetId) => {
+      // Nothing defaults: an answer that doesn't say, or is about another asset, must fail rather than read as "no".
+      const answer = z.object({ id: z.literal(assetId), isTrashed: z.boolean() });
+      return (await json(answer, `/assets/${encodeURIComponent(assetId)}`)).isTrashed;
     },
 
     addToAlbum: async (albumId, assetIds) => {

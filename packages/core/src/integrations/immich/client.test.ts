@@ -212,6 +212,27 @@ describe("the Immich client", () => {
     expect(await codeOf(client.clip("gone"))).toBe("immich_not_found");
   });
 
+  it("PHO-8: says whether an asset is in the trash, and fails on an answer that doesn't say", async () => {
+    const immich = fakeImmich({
+      assets: [
+        { id: "kept", albumIds: [] },
+        { id: "trashed", albumIds: [], isTrashed: true },
+        { id: "locked", albumIds: [], visibility: "locked" },
+      ],
+    });
+    const client = createImmichClient(CONNECTION, { fetch: immich.fetch });
+    expect(await client.isTrashed("kept")).toBe(false);
+    expect(await client.isTrashed("trashed")).toBe(true);
+    expect(await codeOf(client.isTrashed("locked"))).toBe("immich_not_found");
+    expect(await codeOf(client.isTrashed("gone"))).toBe("immich_not_found");
+    for (const answer of [{ id: "kept" }, { id: "another", isTrashed: false }]) {
+      const unclear = createImmichClient(CONNECTION, {
+        fetch: () => Promise.resolve(Response.json(answer)),
+      });
+      expect(await codeOf(unclear.isTrashed("kept"))).toBe("immich_bad_response");
+    }
+  });
+
   // Immich answers a missing album with a 400 from its access check, not a 404; the sync must still see it as gone.
   it("PHO-1: answers an album deleted in Immich as not found", async () => {
     const immich = fakeImmich({ assets: assets(1) });

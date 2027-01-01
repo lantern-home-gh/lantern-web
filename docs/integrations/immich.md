@@ -24,7 +24,7 @@ Every call but the version sends the key in the **`x-api-key`** header (the `api
 |Permission|For|
 |---|---|
 |`album.read`|`GET /albums`|
-|`asset.read`|`POST /search/metadata`|
+|`asset.read`|`POST /search/metadata`, and `GET /assets/{id}` for approved uploads|
 |`asset.view`|`GET /assets/{id}/thumbnail`, and `GET /assets/{id}/video/playback` for short videos|
 |`asset.download`|`GET /assets/{id}/original`|
 
@@ -108,10 +108,11 @@ While Immich is connected, an approved upload goes there (`runUploadApproval` in
   - `deviceAssetId` (the upload's id) and `deviceId` (`lantern`) are required by 2.x. 3.x dropped them, and its zod schema drops unknown fields, so both versions get them.
   - 2.x's `metadata` is optional despite its OpenAPI marking.
   - The answer is `{ id, status }`, with `status` `created`, or `duplicate` for a file it already has, whose asset is used.
+- **`GET /assets/{id}`** (`ImmichClient.isTrashed`, `asset.read`) reads the asset back before anything else, and Lantern reads `isTrashed`. Immich looks for the same file in its trash too (`getUploadAssetIdByChecksum`), so a duplicate can be a photo it will delete for good and that no search returns. Lantern deletes the original only after this answers `false`, for a created asset as well as a duplicate. Read in Immich's source and OpenAPI documents at `v2.0.0` and `v3.3.5` on 2027-01-01 (#2157), and not tried on a real server.
 - **`PUT /albums/{id}/assets`** with `{ ids }` adds it to the album chosen for uploads (`immich_server.uploads_album_id`, one of the chosen albums). Each id's answer is `{ id, success, error? }`, and `duplicate` is no failure.
 - **`PUT /assets/{id}`** with `{ description }` sets the note.
 - **Then** the next sync is brought forward, and it brings the photo in as any other.
-- **A failure** (the codes above) puts the upload back in the queue with its code, and no uploads album is `no_uploads_album`.
+- **A failure** (the codes below) puts the upload back in the queue with its code and keeps the original. No uploads album is `no_uploads_album`, and an asset in Immich's trash is `immich_trashed`. One in the locked folder is `immich_not_found`, since Immich shows those to no key.
 
 ## Syncing
 
