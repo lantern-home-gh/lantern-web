@@ -13,17 +13,22 @@ import {
   type ReactNode,
 } from "react";
 import {
+  aheadOf,
+  isDrawnFrom,
+  KEEP_AHEAD,
   playsAsClip,
   slideTimeOf,
   slidesOf,
   startSlideshow,
   stepSlideshow,
   type SlideOrder,
+  type Slideshow,
   type SlideshowContext,
   type SlideshowEvent,
 } from "@/app/display/slideshow";
 import { cn } from "@/lib/utils";
 import { reportImageFailure } from "@/lib/image-reports";
+import { mediaKeeper, useKeepAhead, type KeepSource } from "@/lib/media-keeper";
 import { useMediaSrc } from "@/lib/media-src";
 import type { PhotoFit, Size } from "./photo-fit";
 
@@ -62,6 +67,13 @@ export interface PhotoSlideshowProps {
    * Home's card always does.
    */
   readonly playClips?: boolean;
+  /** A slideshow drawn up earlier, to begin with if the photos are still the same; otherwise a new one is drawn. */
+  readonly start?: Slideshow | null;
+  /**
+   * On a display, who this slideshow is to the keeper, which then has the next five photos and the next clip in the
+   * display's own storage (DSP-8). Absent in the app.
+   */
+  readonly keepAs?: KeepSource;
   /** What goes over the photos, given the one on screen: the screensaver's corner, the card's caption. */
   readonly children?: (current: Photo | undefined) => ReactNode;
 }
@@ -79,11 +91,14 @@ export interface PhotoSlideshowProps {
  * @param props.panZoom - Whether each photo pans and zooms slowly.
  * @param props.fitOf - How each photo goes into the box; none fills it with every photo.
  * @param props.playClips - Whether a clip plays, rather than showing as its poster.
+ * @param props.start - A slideshow drawn up earlier, to begin with.
+ * @param props.keepAs - Who this is to the display's keeper; absent, nothing is fetched into storage.
  * @param props.children - What goes over the photos, given the one on screen.
  * @returns The layers, then the children.
  *
  * Side effects: a timer per photo, and one per crossfade; a clip's video loads only once it is on screen; a photo or a
- * clip that fails to load is reported (`reportImageFailure`).
+ * clip that fails to load is reported (`reportImageFailure`); on a display, the keeper fetches the next ones, and drops
+ * a stored copy that doesn't draw.
  */
 export function PhotoSlideshow({
   photos,
@@ -93,11 +108,15 @@ export function PhotoSlideshow({
   panZoom,
   fitOf,
   playClips = false,
+  start = null,
+  keepAs,
   children,
 }: PhotoSlideshowProps) {
   const media = useMediaSrc();
   const context: SlideshowContext = { photos, order, random: Math.random };
-  const [show, setShow] = useState(() => startSlideshow(context));
+  const [show, setShow] = useState(() =>
+    start !== null && isDrawnFrom(start, photos) ? start : startSlideshow(context),
+  );
   // Each photo's fit, measured when its image loads: before it takes over, so it never changes on screen.
   const [fits, setFits] = useState<ReadonlyMap<string, PhotoFit>>(() => new Map());
   // Clips that wouldn't play, as offline when they aren't kept (#2159): their posters show for the usual time.
@@ -113,6 +132,22 @@ export function PhotoSlideshow({
   }, []);
   const byId = new Map(photos.map((photo) => [photo.id, photo]));
   const current = show.current === null ? undefined : byId.get(show.current);
+  const slides = slidesOf(show);
+  // A clip that failed has another go when its turn comes round again, since it may have been kept by then. Only once its
+  // layer is gone, so a poster never turns into a video on screen.
+  const stillFailed = [...clipFailed].filter((id) => slides.some((slide) => slide.id === id));
+  if (stillFailed.length < clipFailed.size) setClipFailed(new Set(stillFailed));
+  // The layers' own images are left to them: the keeper would only download the same picture beside them.
+  const drawn = slides.flatMap(({ id }) => byId.get(id)?.displayUrl ?? []);
+  const ahead = keepAs === undefined ? [] : aheadOf(show.queue, byId, KEEP_AHEAD, playClips);
+  useKeepAhead(
+    keepAs,
+    ahead.filter((address) => !drawn.includes(address)),
+    drawn,
+  );
+  const dropKept = (address: string) => {
+    if (keepAs !== undefined) void mediaKeeper.dropBroken(address);
+  };
   const slideTime = slideTimeOf(
     current,
     slideMs,
@@ -141,7 +176,7 @@ export function PhotoSlideshow({
 
   return (
     <>
-      {slidesOf(show).map(({ id, role }) => {
+      {slides.map(({ id, role }) => {
         const photo = byId.get(id);
         if (photo?.displayUrl == null) return null;
         const display = media(photo.displayUrl);
@@ -194,8 +229,9 @@ export function PhotoSlideshow({
               loading="eager"
               className={cn(
                 fit === "contain" ? "object-contain" : "object-cover",
-                // A clip's own motion is enough: its poster stays still beneath it.
-                panZoom && role !== "ahead" && clip === null && "animate-pan",
+                // A clip's own motion is enough: its poster stays still beneath it, and when the clip fails too, since a
+                // pan that began then would jump.
+                panZoom && role !== "ahead" && !playsAsClip(photo, playClips) && "animate-pan",
               )}
               style={
                 {
@@ -216,6 +252,7 @@ export function PhotoSlideshow({
               }}
               onError={() => {
                 void reportImageFailure(display);
+                dropKept(display);
                 step({ type: "failed", id });
               }}
             />
@@ -239,6 +276,7 @@ export function PhotoSlideshow({
                 }}
                 onError={() => {
                   void reportImageFailure(clip);
+                  dropKept(clip);
                   setClipFailed((known) => new Set(known).add(id));
                 }}
               />

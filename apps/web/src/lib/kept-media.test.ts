@@ -9,6 +9,7 @@ import {
   SHOWN_DELAY_MS,
   canKeepMedia,
   clearKeptMedia,
+  forgetMedia,
   keepMedia,
   markShown,
   mediaEpoch,
@@ -309,6 +310,22 @@ describe("markShown", () => {
     await written;
     expect(ledger.get(still("a"))).toEqual({ bytes: 10, at: before.at + 5000 });
     expect(keptPaths()).toEqual([still("a")]);
+  });
+});
+
+describe("forgetMedia", () => {
+  it("drops a kept copy and its row, and says whether there was one", async () => {
+    await storeMedia(still("a"), picture(10), 0);
+    await storeMedia(still("b"), picture(10), 0);
+    await expect(forgetMedia([still("a")])).resolves.toBe(true);
+    await expect(forgetMedia([still("a")])).resolves.toBe(false);
+    expect([...store.files.keys()]).toEqual([still("b")]);
+    expect(keptPaths()).toEqual([still("b")]);
+  });
+
+  it("says no where nothing can be kept", async () => {
+    vi.stubGlobal("caches", undefined);
+    await expect(forgetMedia([still("a")])).resolves.toBe(false);
   });
 });
 

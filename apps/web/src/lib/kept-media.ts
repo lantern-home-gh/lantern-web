@@ -175,12 +175,14 @@ async function keptFiles(): Promise<Map<string, KeptFile>> {
  * alone would take room nobody counts until then.
  *
  * @param paths - Their paths.
+ * @returns Whether any of them was kept.
  */
-async function remove(paths: readonly string[]): Promise<void> {
-  if (paths.length === 0) return;
+async function remove(paths: readonly string[]): Promise<boolean> {
+  if (paths.length === 0) return false;
   const cache = await caches.open(MEDIA_CACHE);
-  await Promise.all(paths.map((path) => cache.delete(path, MATCH)));
+  const gone = await Promise.all(paths.map((path) => cache.delete(path, MATCH)));
   await delMany([...paths], ledger());
+  return gone.includes(true);
 }
 
 /**
@@ -391,6 +393,21 @@ export async function keepMedia(address: string, options: KeepOptions = {}): Pro
   } finally {
     options.signal?.removeEventListener("abort", stop);
     downloads.delete(download);
+  }
+}
+
+/**
+ * Drops pictures from the store, such as one whose kept copy doesn't draw: it would be served again every time.
+ *
+ * @param addresses - Their addresses.
+ * @returns Whether any of them was kept; never rejects. Side effects: deletes from Cache Storage and the ledger.
+ */
+export async function forgetMedia(addresses: readonly string[]): Promise<boolean> {
+  if (!hasMediaStore()) return false;
+  try {
+    return await remove(addresses.map(mediaPath));
+  } catch {
+    return false;
   }
 }
 

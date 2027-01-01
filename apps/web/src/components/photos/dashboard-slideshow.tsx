@@ -28,13 +28,16 @@ const whole = (): PhotoFit => "contain";
  * @param props - The photos and the frame's name.
  * @param props.photos - The photos, at least one, in any order.
  * @param props.label - The frame's accessible name ("Recent photos").
+ * @param props.keepAhead - On a display, fetches the next photos into its own storage ahead of time (DSP-8).
  */
 export function DashboardSlideshow({
   photos,
   label,
+  keepAhead = false,
 }: {
   readonly photos: readonly Photo[];
   readonly label: string;
+  readonly keepAhead?: boolean;
 }) {
   return (
     <div
@@ -50,6 +53,7 @@ export function DashboardSlideshow({
         fadeMs={CARD_FADE_MS}
         panZoom={false}
         fitOf={whole}
+        keepAs={keepAhead ? "home" : undefined}
       >
         {(current) => (
           // The gradient goes with its caption, so a photo without one shows whole.

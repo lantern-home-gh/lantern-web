@@ -67,6 +67,7 @@ import { useNow } from "@/lib/use-now";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { KeepAwakeProvider } from "@/lib/keep-awake";
 import { prepareKeptMedia } from "@/lib/kept-media";
+import { useMediaKeeper } from "@/lib/media-keeper";
 import { useWakeLock } from "@/lib/use-wake-lock";
 import { cn } from "@/lib/utils";
 import {
@@ -89,6 +90,7 @@ import { isNight, isNightActive, wakeNight } from "./night";
 import { NightOverlay } from "./night-overlay";
 import { ScreensaverOverlay } from "./screensaver-overlay";
 import { useDarkStart, useLiftDarkStart } from "./use-dark-start";
+import { useSaverStart } from "./use-saver-start";
 import { useScreensaver, useScreensaverPhotos } from "./use-screensaver";
 import { PinLockDialog } from "./pin-lock";
 import { useReportScreen } from "./screen-report";
@@ -411,12 +413,18 @@ export function DisplayShell({
   // Today's chores, so the Chores tab checks off with no signal (DSP-8).
   useChoreWarmup(household.data?.timezone ?? "UTC");
   // The offline cache is this display's (DSP-8); one left by another principal is thrown away. Then its store for
-  // photos and clips is readied, after the claim, which may erase it.
+  // photos and clips is readied, after the claim, which may erase it, and only then is anything fetched ahead into it.
+  const [storeOf, setStoreOf] = useState<string | null>(null);
   useEffect(() => {
     void claimOfflineCache(`device:${device.id}`, () => {
       forgetLastOwner(client, queryKeys.devices.current);
-    }).then(prepareKeptMedia);
+    })
+      .then(prepareKeptMedia)
+      .then(() => {
+        setStoreOf(device.id);
+      });
   }, [device.id, client]);
+  useMediaKeeper(storeOf === device.id);
   // The tabs that have shipped, in SPEC Section 8.3's order (DSP-3); the route picks one, and `/display` itself opens
   // the display's home tab (DSP-2).
   const route = useDisplayRoute(device.settings.homeTab);
@@ -536,6 +544,14 @@ export function DisplayShell({
     keptAwake: holds > 0,
     resume: darkStart,
   });
+  // The next one's playlist is drawn up while the display rests, so its first photos and clip are here before it starts.
+  const saverStart = useSaverStart({
+    photos: saverPhotos,
+    order: saver.order,
+    videos: saver.videos,
+    resting: screensaver.resting && saver.enabled && photosOn && !nightActive,
+    showing: screensaver.active,
+  });
   // The holiday's fly-by (THM-5): three taps on the clock, or the holiday's own times on the household's clock. Not
   // under night mode or the screensaver, as its effect isn't.
   const flyby = useFlyby(holiday, !nightActive && !screensaver.active, localNow);
@@ -650,6 +666,7 @@ export function DisplayShell({
       {(screensaver.active || screensaver.leaving) && (
         <ScreensaverOverlay
           photos={saverPhotos}
+          start={saverStart}
           settings={saver}
           memberIds={device.settings.visibleMemberIds}
           leaving={screensaver.leaving}

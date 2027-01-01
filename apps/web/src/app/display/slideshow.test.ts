@@ -1,10 +1,13 @@
 // slideshow.test.ts: the screensaver's playlist and its steps: passes without repeats, the date order, photos joining
-// and leaving, two loaded ahead, photos that fail to load, as offline, and how long a clip keeps the screen.
+// and leaving, what's loaded and fetched ahead, photos that fail to load, as offline, and how long a clip keeps the screen.
 
 import { Temporal, type Photo } from "@app/shared";
 import { describe, expect, it } from "vitest";
 import {
+  aheadOf,
   CLIP_GRACE_MS,
+  isDrawnFrom,
+  KEEP_AHEAD,
   LOAD_AHEAD,
   passOf,
   playsAsClip,
@@ -288,5 +291,52 @@ describe("clips", () => {
     expect(slideTimeOf(clip, 12_000, true, true)).toBe(12_000);
     expect(slideTimeOf(photo("still", 5), 12_000, true)).toBe(12_000);
     expect(slideTimeOf(undefined, 12_000, true)).toBe(12_000);
+  });
+});
+
+describe("what's fetched ahead", () => {
+  const clip = (id: string): Photo => ({
+    ...photo(id, 1),
+    kind: "video",
+    clipUrl: `/api/v1/media/${id}.mp4`,
+    durationMs: 5_000,
+  });
+  const library = [...FIVE, photo("f", 6), photo("g", 7), clip("x"), clip("y")];
+  const byId = new Map(library.map((one) => [one.id, one]));
+  const names = (addresses: readonly string[]) =>
+    addresses.map((address) => address.replace("/api/v1/media/", ""));
+
+  it("PHO-3: is the next five photos in order, then the next clip with its poster, however far off", () => {
+    const ids = ["c", "a", "b", "e", "d", "f", "g", "y", "x"];
+    expect(names(aheadOf(ids, byId, KEEP_AHEAD, true))).toEqual([
+      ...["c", "a", "b", "e", "d"],
+      ...["y", "y.mp4"],
+    ]);
+  });
+
+  it("PHO-7: has a clip's poster alone while clips don't play", () => {
+    expect(names(aheadOf(["x", "a", "y"], byId, KEEP_AHEAD, false))).toEqual(["x", "a", "y"]);
+  });
+
+  it("is what there is near a pass's end, each address once, passing over photos that are gone", () => {
+    expect(names(aheadOf(["x", "gone", "a", "x"], byId, KEEP_AHEAD, true))).toEqual([
+      "x",
+      "a",
+      "x.mp4",
+    ]);
+    expect(aheadOf([], byId, KEEP_AHEAD, true)).toEqual([]);
+  });
+});
+
+describe("a playlist drawn up earlier", () => {
+  it("PHO-3: holds for the same photos, and not once one was added or hidden", () => {
+    for (const photos of [FIVE, FIVE.slice(0, 2), FIVE.slice(0, 1)]) {
+      const show = startSlideshow({ photos, order: "shuffle", random: seeded(3) });
+      expect(isDrawnFrom(show, photos)).toBe(true);
+      expect(isDrawnFrom(show, [...photos].reverse())).toBe(true);
+      expect(isDrawnFrom(show, photos.slice(1))).toBe(false);
+      expect(isDrawnFrom(show, [...photos, photo("new", 9)])).toBe(false);
+      expect(isDrawnFrom(show, [...photos.slice(1), photo("new", 9)])).toBe(false);
+    }
   });
 });

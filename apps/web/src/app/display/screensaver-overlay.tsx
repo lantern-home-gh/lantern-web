@@ -16,6 +16,7 @@ import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { degrees, weatherKind } from "@/lib/weather";
 import { ScreensaverCards } from "./screensaver-cards";
+import type { Slideshow } from "./slideshow";
 import { SCREENSAVER_LEAVE_MS } from "./use-screensaver";
 
 /** How long each photo shows before the next fades in. */
@@ -29,6 +30,8 @@ const FADE_MS = 1_500;
 export interface ScreensaverOverlayProps {
   /** The photos, at least one. */
   readonly photos: readonly Photo[];
+  /** The slideshow drawn up while the display was idle, its first photos already kept (`useSaverStart`). */
+  readonly start?: Slideshow | null;
   /** The display's screensaver settings: the order, pan and zoom, and the corner's lines. */
   readonly settings: ScreensaverSettings;
   /** The members the display shows (DSP-2), whose cards the other corner shows; null for everyone. */
@@ -56,6 +59,7 @@ export interface ScreensaverOverlayProps {
  *
  * @param props - The photos, the settings, and the end.
  * @param props.photos - The photos, at least one.
+ * @param props.start - The slideshow drawn up ahead, if there is one.
  * @param props.settings - The order, pan and zoom, and the corner's lines.
  * @param props.memberIds - The members the display shows, for the cards; null for everyone.
  * @param props.leaving - Whether it's fading out.
@@ -67,6 +71,7 @@ export interface ScreensaverOverlayProps {
  */
 export function ScreensaverOverlay({
   photos,
+  start = null,
   settings,
   memberIds,
   leaving = false,
@@ -93,6 +98,8 @@ export function ScreensaverOverlay({
     >
       <PhotoSlideshow
         photos={photos}
+        start={start}
+        keepAs="screensaver"
         order={settings.order}
         slideMs={SLIDE_MS}
         fadeMs={FADE_MS}

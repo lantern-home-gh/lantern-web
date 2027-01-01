@@ -51,7 +51,11 @@ export function PhotosCard({ surface }: { readonly surface: Surface }) {
       ) : photos.length === 0 ? (
         <p className="text-body text-text-muted">{t("empty")}</p>
       ) : (
-        <DashboardSlideshow photos={photos} label={t("slideshow")} />
+        <DashboardSlideshow
+          photos={photos}
+          label={t("slideshow")}
+          keepAhead={surface === "display"}
+        />
       )}
     </DashboardCard>
   );

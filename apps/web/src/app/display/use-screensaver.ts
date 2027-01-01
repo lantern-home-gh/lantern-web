@@ -11,6 +11,9 @@ import { screensaverDue, type ScreensaverInputs } from "./screensaver";
 /** How often the idle timer looks: the screensaver starts within this of its minute. */
 const CHECK_MS = 5_000;
 
+/** How long without a touch before the display rests, and may fetch the next screensaver's first photos. */
+const REST_MS = 30_000;
+
 /** What starts a new idle time: a touch, a key, or a scroll. */
 const ACTIVITY = ["pointerdown", "keydown", "wheel"] as const;
 
@@ -95,8 +98,8 @@ export function useScreensaverPhotos(
  * photos are back (#1645).
  *
  * @param inputs - The display's setting and what holds the screensaver off, as of this render, and whether to resume.
- * @returns Whether the slideshow shows, whether it's fading out, whether it came back from a reload, and the call that
- *   ends it.
+ * @returns Whether the slideshow shows, whether it's fading out, whether it came back from a reload, whether the display
+ *   rests, and the call that ends it.
  *
  * Side effects: input listeners on the window and the idle check's timer while mounted; a timer while it fades out.
  */
@@ -113,10 +116,13 @@ export function useScreensaver(
   readonly leaving: boolean;
   /** It came back from a reload's dark start: already black, it shows at once and its first photo fades in. */
   readonly fromDark: boolean;
+  /** Nobody has touched the display for {@link REST_MS}. */
+  readonly resting: boolean;
   readonly end: () => void;
 } {
   const [started, setStarted] = useState(false);
   const [fromDark, setFromDark] = useState(false);
+  const [resting, setResting] = useState(false);
   // Followed while rendering, so the frame the photos arrive in already shows it. A freshly loaded page has no dialog
   // or keyboard open, and the idle minutes were waited out before the reload.
   if (
@@ -165,6 +171,7 @@ export function useScreensaver(
     lastActivityRef.current = performance.now();
     const touched = () => {
       lastActivityRef.current = performance.now();
+      setResting(false);
       // A started screensaver that doesn't show (night mode over it) ends with the tap that wakes the display, or the
       // display would wake to the slideshow. One that shows is ended by its own click: ended on the pointer-down, it
       // would be gone before the click, which would land on the screen beneath.
@@ -174,9 +181,11 @@ export function useScreensaver(
       window.addEventListener(event, touched, { capture: true, passive: true });
     }
     const timer = setInterval(() => {
+      const idleMs = performance.now() - lastActivityRef.current;
+      setResting(idleMs >= REST_MS);
       const due = screensaverDue({
         ...inputsRef.current,
-        idleMs: performance.now() - lastActivityRef.current,
+        idleMs,
         dialogOpen: document.querySelector('[role="dialog"], [role="alertdialog"]') !== null,
         // The keyboard dock marks <html> while it's up (keyboard.tsx).
         keyboardOpen: document.documentElement.dataset.keyboard === "open",
@@ -190,7 +199,8 @@ export function useScreensaver(
   }, []);
   const end = useCallback(() => {
     lastActivityRef.current = performance.now();
+    setResting(false);
     setStarted(false);
   }, []);
-  return { active, leaving: fading && started && !active, fromDark, end };
+  return { active, leaving: fading && started && !active, fromDark, resting, end };
 }

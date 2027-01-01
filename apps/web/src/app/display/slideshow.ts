@@ -1,10 +1,16 @@
-// slideshow.ts: the screensaver's slideshow as pure steps: the playlist in passes, shuffled or by date, the photos
-// loaded ahead of the one on screen, when the next one takes over, and how long a clip keeps the screen.
+// slideshow.ts: the screensaver's slideshow as pure steps: the playlist in passes, shuffled or by date, what's loaded
+// and fetched ahead of the photo on screen, when the next one takes over, and how long a clip keeps the screen.
 
 import { Temporal, type Photo } from "@app/shared";
 
-/** How many photos after the one on screen load ahead: two, so a display never fetches a whole album at once. */
+/**
+ * How many photos after the one on screen are drawn ahead, unseen. Two and no more: each is a whole screen's picture in
+ * memory, which a small display hasn't much of. The rest of {@link KEEP_AHEAD} wait on the disk.
+ */
 export const LOAD_AHEAD = 2;
+
+/** How many photos after the one on screen a display fetches into its own storage ahead of time (DSP-8). */
+export const KEEP_AHEAD = 5;
 
 /** A pass's order: the display's screensaver settings' choice; Home's card always shuffles (#760). */
 export type SlideOrder = "shuffle" | "date";
@@ -123,6 +129,45 @@ export function playsAsClip(photo: Photo | undefined, playClips: boolean): boole
   return (
     playClips && photo?.kind === "video" && photo.clipUrl !== null && photo.durationMs !== null
   );
+}
+
+/**
+ * What a display fetches ahead: the next photos, then the next clip, however far off it is, since one can take minutes
+ * to arrive. The clip's poster goes with it, because without its poster a clip is skipped.
+ *
+ * @param ids - The photos to come, the soonest first. Near a pass's end that may be only a few.
+ * @param byId - The photos.
+ * @param count - How many photos.
+ * @param playClips - Whether clips play; otherwise only their posters show.
+ * @returns The addresses, each once, the soonest needed first.
+ */
+export function aheadOf(
+  ids: readonly string[],
+  byId: ReadonlyMap<string, Photo>,
+  count: number,
+  playClips: boolean,
+): readonly string[] {
+  const clipId = ids.find((id) => playsAsClip(byId.get(id), playClips));
+  const clip = clipId === undefined ? undefined : byId.get(clipId);
+  const addresses = [
+    ...ids.slice(0, count).map((id) => byId.get(id)?.displayUrl),
+    clip?.displayUrl,
+    clip?.clipUrl,
+  ];
+  return [...new Set(addresses.filter((address) => address != null))];
+}
+
+/**
+ * Whether a slideshow that hasn't started yet still holds every photo there is now, and no other: one hidden since
+ * would start it on a blank screen, and one added since would wait a whole pass.
+ *
+ * @param show - The slideshow, as {@link startSlideshow} gave it.
+ * @param photos - The photos to show now.
+ * @returns True when it can be used.
+ */
+export function isDrawnFrom(show: Slideshow, photos: readonly Photo[]): boolean {
+  const ids = new Set([show.current, ...show.queue]);
+  return ids.size === photos.length && photos.every((photo) => ids.has(photo.id));
 }
 
 /**
