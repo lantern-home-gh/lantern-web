@@ -176,22 +176,30 @@ describe("the worker process", () => {
     expect(messages).toContain("Worker stopped");
   }, 60_000);
 
-  it("starts again on a database it has already set up", async () => {
+  // An older version scheduled it, and pg-boss would queue it every minute for good with nobody to take it (#2168).
+  it("starts again on a database it has already set up, and drops the schedule of a job that's gone", async () => {
     const first = startBundle();
     await first.waitFor("Worker started");
     first.child.kill("SIGTERM");
     await new Promise((resolve) => {
       first.child.on("exit", resolve);
     });
+    const sender = await startSender();
+    await sender.createQueue("fetch-linked-photos");
+    await sender.schedule("fetch-linked-photos", "* * * * *");
 
     const second = startBundle();
     const exited = new Promise<number | null>((resolve) => {
       second.child.on("exit", resolve);
     });
     await second.waitFor("Worker started");
+    const scheduled = (await sender.getSchedules()).map((schedule) => schedule.name);
+    await sender.stop({ graceful: false });
     second.child.kill("SIGTERM");
 
     expect(await exited).toBe(0);
+    expect(scheduled).not.toContain("fetch-linked-photos");
+    expect(scheduled).toContain("send-link-shares");
   }, 60_000);
 
   // SET-3, OPS-6: outside production the worker loads the demo household into an empty database and prints the demo

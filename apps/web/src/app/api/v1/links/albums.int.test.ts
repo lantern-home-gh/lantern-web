@@ -8,9 +8,10 @@ process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
 
 import { acceptLinkInvitation, getDb, removeLink, sendLinked } from "@app/core";
-import { linkInvitationResponseSchema } from "@app/shared";
+import { linkInvitationResponseSchema, photosResponseSchema } from "@app/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { call, seedCalendar, type EventSeed } from "../events/test-support";
+import { GET as PHOTOS } from "../photos/route";
 import { POST as ACCEPT } from "./accept/route";
 import { POST as PUSH } from "./albums/route";
 import { POST as REMOVE } from "./albums/remove/route";
@@ -138,7 +139,7 @@ describe("receiving a shared album", () => {
     expect(await linkedAlbums()).toEqual([]);
   });
 
-  it("LNK-2: keeps the photo list in a linked album named for the household, the photos waiting to be fetched", async () => {
+  it("LNK-2: keeps the photo list in a linked album named for the household, each photo ready at once", async () => {
     expect(
       await fromA(
         "/api/v1/links/albums",
@@ -151,10 +152,13 @@ describe("receiving a shared album", () => {
     const [album] = await linkedAlbums();
     expect(album?.name).toMatch(/'s Summer$/);
     expect(album?.linkedRemoteId).toBe(SUMMER);
-    expect(album?.linkedPhotos.map((row) => [row.remoteId, row.caption, row.photoId])).toEqual([
-      [BEACH, "Beach", null],
-      [PIER, "Pier", null],
+    expect(album?.linkedPhotos.map((row) => [row.remoteId, row.caption])).toEqual([
+      [BEACH, "Beach"],
+      [PIER, "Pier"],
     ]);
+    const library = await call(PHOTOS, "GET", "/api/v1/photos", { principal: seed.child });
+    const { photos } = photosResponseSchema.parse(await library.json());
+    expect(photos.map((photo) => photo.caption).sort()).toEqual(["Beach", "Pier"]);
     expect(album?.linkedPhotos[0]?.takenAt?.toISOString()).toBe("2032-07-01T10:00:00.000Z");
   });
 

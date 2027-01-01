@@ -50,7 +50,12 @@ describe("imageFailureOf", () => {
     expect(imageFailureOf(206)).toBe("unreadable");
     expect(imageFailureOf(416)).toBe("other");
     expect(imageFailureOf(502, "immich_bad_response")).toBe("unreadable");
+    expect(imageFailureOf(502, "link_bad_response")).toBe("unreadable");
     expect(imageFailureOf(502, "immich_unreachable")).toBeNull();
+    for (const code of ["link_unreachable", "link_refused", "link_paused"]) {
+      expect(imageFailureOf(502, code)).toBeNull();
+    }
+    expect(imageFailureOf(404, "link_not_found")).toBeNull();
   });
 });
 

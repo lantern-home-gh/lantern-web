@@ -101,6 +101,18 @@ describe("verifyLinkRequest", () => {
     expect(await db.linkNonce.count()).toBe(before);
   });
 
+  // A page of the album is often being asked for as the households are unlinked. It was a 500, reported as Lantern's.
+  it("LNK-2: refuses a request whose link goes while it's checked, as for any link it doesn't have", async () => {
+    const pair = await generateLinkKeyPair();
+    const signed = await request(await importLinkPrivateKey(pair.privateKey));
+    const going = "0190f3a0-0000-7000-8000-0000000000ac";
+    const headers = new Headers(signed.headers);
+    headers.set(LINK_HEADERS.link, going);
+    await expect(
+      verifyLinkRequest(db, { ...signed, headers }, () => Promise.resolve(pair.publicKey)),
+    ).rejects.toMatchObject({ name: "UnauthenticatedError", code: "link_unknown" });
+  });
+
   // #1377: 36 characters of hex and dashes that aren't a UUID reached the `uuid` column's lookup, a 500 on a public
   // route, before the id was checked as a UUID.
   it("LNK-2: refuses a link id that isn't a UUID as unsigned, before looking it up", async () => {
@@ -118,18 +130,37 @@ describe("verifyLinkRequest", () => {
     }
   });
 
-  it("LNK-2: clears nonces past ten minutes as requests arrive", async () => {
-    await db.linkNonce.create({
-      data: {
-        linkId: LINK,
-        nonce: "old-nonce-old-nonce-1",
-        seenAt: new Date(Date.now() - 11 * 60_000),
-      },
-    });
+  // It's asked for every picture the other household's screens show, so these two are written once a minute at most.
+  it("LNK-2: clears nonces past ten minutes and notes the last contact once a minute, and still refuses every replay", async () => {
     const pair = await generateLinkKeyPair();
-    await verifyLinkRequest(db, await request(await importLinkPrivateKey(pair.privateKey)), () =>
-      Promise.resolve(pair.publicKey),
-    );
-    expect(await db.linkNonce.count({ where: { nonce: "old-nonce-old-nonce-1" } })).toBe(0);
+    const key = await importLinkPrivateKey(pair.privateKey);
+    const keyFor = () => Promise.resolve(pair.publicKey);
+    const old = { linkId: LINK, nonce: "old-nonce-old-nonce-1", seenAt: new Date(0) };
+    const isOldThere = async () =>
+      (await db.linkNonce.count({ where: { nonce: old.nonce } })) === 1;
+    const contact = async () =>
+      (await db.link.findUniqueOrThrow({ where: { id: LINK } })).lastContactAt?.getTime();
+    const now = nowInstant();
+    // A clock set back since leaves a contact that hasn't been yet, which mustn't stop either for good.
+    for (const before of [null, now.subtract({ seconds: 61 }), now.add({ hours: 24 })]) {
+      const lastContactAt = before === null ? null : new Date(before.epochMilliseconds);
+      await db.link.update({ where: { id: LINK }, data: { lastContactAt } });
+      await db.linkNonce.create({ data: old });
+      await verifyLinkRequest(db, await request(key), keyFor, now);
+      expect(await isOldThere()).toBe(false);
+      expect(await contact()).toBe(now.epochMilliseconds);
+    }
+
+    await db.linkNonce.create({ data: old });
+    const signed = await request(key);
+    const soon = now.add({ seconds: 30 });
+    await verifyLinkRequest(db, signed, keyFor, soon);
+    expect(await isOldThere()).toBe(true);
+    expect(await contact()).toBe(now.epochMilliseconds);
+    for (const seconds of [30, 61, 240]) {
+      await expect(
+        verifyLinkRequest(db, signed, keyFor, now.add({ seconds })),
+      ).rejects.toMatchObject({ code: "link_replayed" });
+    }
   });
 });

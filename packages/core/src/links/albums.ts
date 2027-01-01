@@ -1,9 +1,9 @@
 // albums.ts: albums shared between linked households: an admin choosing which Immich albums a link shares, the worker
 // pushing each one's photo list, signed, and the other side keeping the list in a linked album.
 
-// A push lists the album's photos (ids, captions, dates, sizes), not the photos themselves: the receiving worker fetches
-// each one's display rendition from the sharing household with a signed request, and keeps it as its own photo
-// (docs/decisions/947-album-shares.md). Clips (PHO-7) go as their posters only.
+// A push lists the album's photos (ids, captions, dates, sizes), not the photos themselves: the receiving household asks
+// the sharing one for a picture, with a signed request, each time a screen shows it, and keeps none of them
+// (docs/decisions/947-album-shares.md, 2168-linked-photos-live.md). Clips (PHO-7) go as their posters only.
 
 import { createHash } from "node:crypto";
 import { instantSchema, nowInstant, type Temporal } from "@app/shared";
@@ -15,7 +15,13 @@ import { fromInstant, toInstant } from "../db/dates";
 import { KeysUnreadableError, NotFoundError, ValidationFailedError } from "../errors";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
-import { leaveUnlistedPhotos, removeLeftPhotoFiles } from "./linked-photos";
+import {
+  claimPhotos,
+  keepListed,
+  leaveUnlistedPhotos,
+  lockLink,
+  removeLeftPhotoFiles,
+} from "./linked-photos";
 import { linkKeyState } from "./keys";
 import { postLinked, recordPushOutcome, sendLinked, type LinkSendDeps } from "./send";
 
@@ -150,7 +156,8 @@ export async function unshareAlbum(
     );
     await answer.body?.cancel().catch(() => undefined);
   } catch {
-    // The other household keeps its copy until its next unlink; nothing more is sent from here.
+    // The other household keeps the list until its next unlink; nothing more is sent from here. It gets no picture: a
+    // photo is sent only while its album is shared (media.ts).
   }
 }
 
@@ -277,18 +284,18 @@ export async function sendDueAlbumShares(
 
 /**
  * A linked household's push: its album kept here as a linked album, made the first time and named "Garcia's Summer"
- * after the household and album, with the photo list as pushed. New photos wait for the worker to fetch them
- * (`fetchDueLinkedPhotos`); captions and dates follow, onto the copies already fetched; photos no longer listed leave,
- * copies and files too.
+ * after the household and album, with its photos as pushed, each ready at once ({@link keepListed}). Photos no longer
+ * listed leave it, and the library too unless another of the link's albums lists them.
  *
- * Side effects: creates or renames the linked album, writes its `linked_photo` rows and its copies' captions and
- * dates, and deletes softly the copies of photos no longer listed (or takes them out of this album only, while
- * another of the link's albums lists them), then their files; publishes `album` and `photo` notices.
+ * Side effects: creates or renames the linked album; as {@link claimPhotos}, {@link keepListed}, and
+ * {@link leaveUnlistedPhotos}; removes the files of photos that left and were stored here; publishes `album` and
+ * `photo` notices.
  *
  * @param db - The database client.
  * @param linkId - This side's id for the link, from the verified request.
  * @param push - The album and its photos.
  * @param now - The time.
+ * @throws NotFoundError once the households are unlinked.
  */
 export async function receiveSharedAlbum(
   db: Db,
@@ -296,79 +303,52 @@ export async function receiveSharedAlbum(
   push: z.infer<typeof sharedAlbumSchema>,
   now: Temporal.Instant = nowInstant(),
 ): Promise<void> {
-  const left = await db.$transaction(async (tx) => {
-    const link = await tx.link.findUniqueOrThrow({ where: { id: linkId } });
-    const name = `${link.peerName}'s ${push.name}`.slice(0, 80);
-    const known = await tx.album.findFirst({
-      where: { linkId, linkedRemoteId: push.albumId, deletedAt: null },
-    });
-    const album =
-      known === null
-        ? await tx.album.create({ data: { name, linkId, linkedRemoteId: push.albumId } })
-        : known.name === name
-          ? known
-          : await tx.album.update({ where: { id: known.id }, data: { name } });
-    const listed = new Set(push.photos.map((photo) => photo.id));
-    const rows = await tx.linkedPhoto.findMany({ where: { albumId: album.id } });
-    const gone = rows.filter((row) => !listed.has(row.remoteId));
-    if (gone.length > 0) {
-      await tx.linkedPhoto.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
-      // A copy the link's other albums still list stays in the library, but leaves this album.
-      const copies = gone.flatMap((row) => (row.photoId === null ? [] : [row.photoId]));
-      await tx.albumPhoto.deleteMany({ where: { albumId: album.id, photoId: { in: copies } } });
-    }
-    const leaving = await leaveUnlistedPhotos(tx, now);
-    const byRemote = new Map(rows.map((row) => [row.remoteId, row]));
-    const fields = (photo: (typeof push.photos)[number]) => ({
-      caption: photo.caption,
-      takenAt: photo.takenAt === null ? null : fromInstant(photo.takenAt),
-      width: photo.width,
-      height: photo.height,
-    });
-    await tx.linkedPhoto.createMany({
-      data: push.photos
-        .filter((photo) => !byRemote.has(photo.id))
-        .map((photo) => ({ albumId: album.id, remoteId: photo.id, ...fields(photo) })),
-      skipDuplicates: true,
-    });
-    for (const photo of push.photos) {
-      const row = byRemote.get(photo.id);
-      if (row === undefined) continue;
-      const next = fields(photo);
-      const same =
-        row.caption === next.caption &&
-        row.takenAt?.getTime() === next.takenAt?.getTime() &&
-        row.width === next.width &&
-        row.height === next.height;
-      if (same) continue;
-      await tx.linkedPhoto.update({ where: { id: row.id }, data: next });
-      // The copy already fetched follows, sorted by its new date, or by when it came without one.
-      if (row.photoId !== null) {
-        await tx.$executeRaw`
-          UPDATE "photo" SET "caption" = ${next.caption}, "taken_at" = ${next.takenAt},
-            "sorted_at" = COALESCE(${next.takenAt}::timestamptz, "created_at")
-          WHERE "id" = ${row.photoId}::uuid`;
-      }
-    }
-    await publishChange(tx, ["album", "photo"], [album.id, ...leaving]);
-    return leaving;
-  });
-  await removeLeftPhotoFiles(left);
+  // By id, in the database's own form, so one listed twice is one.
+  const listed = new Map(push.photos.map((photo) => [photo.id.toLowerCase(), photo]));
+  const left = await db.$transaction(
+    async (tx) => {
+      // Two pushes at once would both add a photo that's in both their albums.
+      await lockLink(tx, linkId, "update");
+      const link = await tx.link.findUnique({ where: { id: linkId } });
+      // Unlinked since the request was verified, perhaps while this waited for the lock.
+      if (link === null) throw new NotFoundError("There is no such link.");
+      await claimPhotos(tx, linkId);
+      const name = `${link.peerName}'s ${push.name}`.slice(0, 80);
+      const known = await tx.album.findFirst({
+        where: { linkId, linkedRemoteId: push.albumId, deletedAt: null },
+      });
+      const { id } =
+        known === null
+          ? await tx.album.create({ data: { name, linkId, linkedRemoteId: push.albumId } })
+          : known.name === name
+            ? known
+            : await tx.album.update({ where: { id: known.id }, data: { name } });
+      const changed = await keepListed(tx, { id, linkId }, listed, now);
+      const leaving = await leaveUnlistedPhotos(tx, linkId, now);
+      await publishChange(tx, ["album", "photo"], [id, ...changed, ...leaving]);
+      return leaving;
+    },
+    // Past Prisma's 5 seconds, for an album of thousands on a slow disk.
+    { timeout: 60_000 },
+  );
+  await removeLeftPhotoFiles(db, "/api/v1/links/albums", left);
 }
 
 /**
- * Removes a link's linked albums, or one of them, softly, with their photo lists and copies, as unsharing or unlinking
+ * Removes a link's linked albums, or one of them, softly, with their photo lists and photos, as unsharing or unlinking
  * does.
  *
- * Side effects: sets `deleted_at` on the albums and clears their remote ids, so the same album shared again makes a
- * new one; deletes their `linked_photo` rows, and softly their copies; publishes `album` and `photo` notices. The
- * caller removes the copies' files once the transaction has committed (`removeLeftPhotoFiles`).
+ * Side effects: locks the link; sets `deleted_at` on the albums and clears their remote ids, so the same album shared
+ * again makes a new one; deletes their `linked_photo` rows; as {@link claimPhotos} and {@link leaveUnlistedPhotos};
+ * publishes `album` and `photo` notices. The caller removes the files of photos stored here once the transaction has
+ * committed ({@link removeLeftPhotoFiles}).
  *
- * @param tx - The transaction.
+ * @param tx - The transaction. One that deletes the link calls this first: a photo or picture still shown would name a
+ *   household that can't be asked any more, and the database refuses that.
  * @param linkId - The link.
  * @param remoteId - The sharing household's id for one album; all of the link's without it.
  * @param now - The time.
- * @returns The copies that left.
+ * @returns The photos that left.
  */
 export async function removeLinkedAlbums(
   tx: Tx,
@@ -376,6 +356,8 @@ export async function removeLinkedAlbums(
   remoteId: string | null,
   now: Temporal.Instant = nowInstant(),
 ): Promise<string[]> {
+  await lockLink(tx, linkId, "update");
+  await claimPhotos(tx, linkId);
   const albums = await tx.album.findMany({
     where: {
       linkId,
@@ -384,22 +366,21 @@ export async function removeLinkedAlbums(
     },
     select: { id: true },
   });
-  if (albums.length === 0) return [];
   const ids = albums.map((album) => album.id);
   await tx.linkedPhoto.deleteMany({ where: { albumId: { in: ids } } });
   await tx.album.updateMany({
     where: { id: { in: ids } },
     data: { deletedAt: fromInstant(now), linkedRemoteId: null },
   });
-  const left = await leaveUnlistedPhotos(tx, now);
-  await publishChange(tx, ["album", "photo"], [...ids, ...left]);
+  const left = await leaveUnlistedPhotos(tx, linkId, now);
+  if (ids.length > 0) await publishChange(tx, ["album", "photo"], [...ids, ...left]);
   return left;
 }
 
 /**
- * The other household stopped sharing an album: its copy here goes, photos and files too.
+ * The other household stopped sharing an album: it goes here too, its photos with it.
  *
- * Side effects: as {@link removeLinkedAlbums}, then removes the copies' files.
+ * Side effects: as {@link removeLinkedAlbums}, then removes the files of photos stored here.
  *
  * @param db - The database client.
  * @param linkId - This side's id for the link, from the verified request.
@@ -411,5 +392,5 @@ export async function receiveUnsharedAlbum(
   remoteId: string,
 ): Promise<void> {
   const left = await db.$transaction((tx) => removeLinkedAlbums(tx, linkId, remoteId));
-  await removeLeftPhotoFiles(left);
+  await removeLeftPhotoFiles(db, "/api/v1/links/albums/remove", left);
 }

@@ -284,13 +284,14 @@ export async function purgeDeleted(
     select: DROPPED,
   });
   const linkPictures = await dropPhotos(db, unusedLinkPictures, env);
-  // PHO-4: a library photo deleted that long ago goes with its files, except a hidden Immich photo's row: it stays for
-  // good, so the photo is still hidden if it comes back to a chosen album (its files went when it was hidden).
+  // PHO-4: a library photo deleted that long ago goes with its files, except a hidden one's row from Immich or a linked
+  // household: it stays for good, so the photo is still hidden if it comes back to an album (its files went when it was
+  // hidden).
   const deletedLibrary = await db.photo.findMany({
     where: {
       source: { not: "recipe" },
       deletedAt: deletedBefore,
-      NOT: { source: "immich", hidden: true },
+      NOT: { source: { in: ["immich", "linked"] }, hidden: true },
     },
     select: DROPPED,
   });

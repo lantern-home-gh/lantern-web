@@ -34,10 +34,22 @@ export interface ReceivedRequest {
 }
 
 /**
+ * The refusal for a link this household doesn't have.
+ *
+ * @returns An UnauthenticatedError `link_unknown`.
+ */
+function noSuchLink(): UnauthenticatedError {
+  return new UnauthenticatedError("This household has no such link.", "link_unknown");
+}
+
+/**
  * Checks a request from a linked household, and records its nonce. The nonce is stored only once the signature
  * stands, so a forger can't use up a link's nonces; it's stored with the link's id under a unique key, so of two copies
- * of one request arriving together, one is refused. Nonces past ten minutes are cleared as each request arrives, since
- * a request that old is refused by its timestamp anyway.
+ * of one request arriving together, one is refused.
+ *
+ * Nonces past ten minutes are cleared, since a request that old is refused by its timestamp anyway. That, and noting
+ * when the link was last heard from, happen once a minute at most: a linked household asks for every picture it shows,
+ * and a page of an album is dozens. A nonce kept longer than it needs only refuses more.
  *
  * @param db - The database client.
  * @param request - The request.
@@ -46,7 +58,8 @@ export interface ReceivedRequest {
  * @returns The link's id.
  * @throws UnauthenticatedError with `link_unsigned` (headers missing or malformed), `link_unknown`, `link_stale` (a
  *   timestamp over five minutes off), `link_bad_signature` (forged, or changed in transit), or `link_replayed`.
- * Side effects: inserts the `link_nonce` row; deletes nonces older than ten minutes; sets the link's last contact.
+ * Side effects: inserts the `link_nonce` row. Once a minute for each link, sets its last contact and deletes nonces older
+ *   than ten minutes.
  */
 export async function verifyLinkRequest(
   db: Db,
@@ -61,9 +74,7 @@ export async function verifyLinkRequest(
     throw new UnauthenticatedError("The request isn't signed for a link.", "link_unsigned");
   }
   const publicKey = await publicKeyFor(linkId);
-  if (publicKey === null) {
-    throw new UnauthenticatedError("This household has no such link.", "link_unknown");
-  }
+  if (publicKey === null) throw noSuchLink();
   const failure = await checkSignature(publicKey, request, request.headers, now);
   if (failure === "missing") {
     throw new UnauthenticatedError("The request isn't signed for a link.", "link_unsigned");
@@ -77,9 +88,6 @@ export async function verifyLinkRequest(
   if (failure === "bad_signature") {
     throw new UnauthenticatedError("The request's signature doesn't match.", "link_bad_signature");
   }
-  await db.linkNonce.deleteMany({
-    where: { seenAt: { lt: fromInstant(now.subtract({ milliseconds: NONCE_KEEP_MS })) } },
-  });
   try {
     await db.linkNonce.create({
       data: {
@@ -92,10 +100,30 @@ export async function verifyLinkRequest(
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       throw new UnauthenticatedError("The request was sent before.", "link_replayed");
     }
+    // Unlinked since its key was looked up. A page of pictures is often on its way then, and it's no fault of Lantern's.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      throw noSuchLink();
+    }
     throw error;
   }
-  // Settings shows when the other household was last heard from.
-  await db.link.updateMany({ where: { id: linkId }, data: { lastContactAt: fromInstant(now) } });
+  // Settings shows when the other household was last heard from. The database decides whether a minute has passed, so
+  // the web server's processes share one, and a time ahead of this server's, from a clock set back since, counts as old.
+  const { count } = await db.link.updateMany({
+    where: {
+      id: linkId,
+      OR: [
+        { lastContactAt: null },
+        { lastContactAt: { lte: fromInstant(now.subtract({ minutes: 1 })) } },
+        { lastContactAt: { gt: fromInstant(now) } },
+      ],
+    },
+    data: { lastContactAt: fromInstant(now) },
+  });
+  if (count > 0) {
+    await db.linkNonce.deleteMany({
+      where: { seenAt: { lt: fromInstant(now.subtract({ milliseconds: NONCE_KEEP_MS })) } },
+    });
+  }
   return linkId;
 }
 

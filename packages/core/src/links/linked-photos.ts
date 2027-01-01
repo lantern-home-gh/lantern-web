@@ -1,266 +1,163 @@
-// linked-photos.ts: the photos of albums a linked household shares here: each one its push listed fetched from that
-// household, signed, and kept as this household's own photo in the linked album; and photos leaving once unlisted.
+// linked-photos.ts: the photos of albums a linked household shares here: a row for each one its push lists, none of
+// their pictures, photos leaving once unlisted, and the pictures chosen from them marked as they leave and come back.
 
-// LNK-2 (docs/decisions/947-album-shares.md). A copy here keeps the screensaver going while the other household is
-// unreachable. What's fetched is the other side's display rendition, WebP without metadata, rendered again at this
-// household's own display size, as any library photo is.
+// LNK-2 (docs/decisions/2168-linked-photos-live.md). A photo is one row for its link and its id there, whichever of the
+// link's albums list it. The row outlives the listing: a photo listed again is the same row, so one an adult hid
+// stays hidden, and the purge never takes a hidden one. Linked again, the same household is a new link with the same
+// photos, so a new row starts hidden if any row with its id there is.
 
 import { mediaKey, nowInstant, type Temporal } from "@app/shared";
 import { publishChange } from "../changes/notify";
 import type { Db, Tx } from "../db";
 import { fromInstant } from "../db/dates";
-import { discardPhotoFiles, removePhotoFiles, writePhotoFiles } from "../files/photos";
+import { removePhotoFiles } from "../files/photos";
+import { removeAfterCommit } from "../files/removals";
+import { Prisma } from "../generated/prisma/client";
 import { uuidv7 } from "../ids";
-import { makeRenditions } from "../images/process";
-import { sniffImage } from "../images/sniff";
-import { readCappedBytes } from "../net/read-body";
-import { displayRenditionSize } from "../photos/display-size";
-import { linkKeyState } from "./keys";
-import { fetchLinked, type LinkSendDeps } from "./send";
 
-/** The photos fetched in one run, at most; the rest wait for the next minute. */
-const BATCH = 20;
-
-/** The largest rendition a linked household may send: far above a 3840 px WebP. */
-const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
-
-/** The wait after a photo's first failed fetch, doubling up to a day. */
-const RETRY_MINUTES = 15;
-const MAX_BACKOFF_MINUTES = 24 * 60;
-
-/** What fetching needs, and what tests replace. */
-export interface LinkedPhotoDeps extends LinkSendDeps {
-  /** The environment, for where photos are stored. */
-  readonly env?: Readonly<Record<string, string | undefined>>;
-}
-
-/** A photo waiting to be fetched, with the link it comes through. */
-interface Waiting {
+/** A photo as a push lists it. */
+export interface ListedPhoto {
+  /** The other household's id for it. */
   readonly id: string;
-  readonly albumId: string;
-  readonly remoteId: string;
   readonly caption: string | null;
-  readonly takenAt: Date | null;
-  readonly failures: number;
-  readonly link: { readonly peerAddress: string; readonly peerLinkId: string };
+  readonly takenAt: Temporal.Instant | null;
+  readonly width: number | null;
+  readonly height: number | null;
 }
 
 /**
- * Fetches one photo's rendition from the household that shares it and renders it at this household's size.
+ * Locks a link's row for the rest of the transaction. Whatever changes which of its photos are listed takes the update
+ * lock, and choosing one as a picture the share lock, so no picture is made of a photo that is leaving, and unlinking
+ * never finds a photo a push added meanwhile.
  *
- * @param db - The database client.
- * @param photo - The photo.
- * @param deps - The fetch, the time, and the secret.
- * @returns The renditions, or null when the other household couldn't be reached, refused, or sent something that
- *   isn't a readable image; each counts as a failure and is tried again later.
- * Network calls: one signed GET to the other household's `/api/v1/links/media/<id>`.
+ * @param tx - The transaction.
+ * @param linkId - The link.
+ * @param mode - `share` to make a picture, `update` to change what's listed or unlink.
+ * @returns Whether there's still such a link.
  */
-async function download(
-  db: Db,
-  photo: Waiting,
-  deps: LinkedPhotoDeps,
-): Promise<Awaited<ReturnType<typeof makeRenditions>> | null> {
-  try {
-    const answer = await fetchLinked(
-      db,
-      {
-        address: photo.link.peerAddress,
-        path: `/api/v1/links/media/${photo.remoteId}`,
-        linkId: photo.link.peerLinkId,
-      },
-      deps,
-    );
-    if (!answer.ok) {
-      await answer.body?.cancel().catch(() => undefined);
-      return null;
-    }
-    const bytes = await readCappedBytes(answer, MAX_PHOTO_BYTES);
-    if (sniffImage(bytes) === null) return null;
-    return await makeRenditions(bytes, { displaySize: await displayRenditionSize(db) });
-  } catch {
-    // Unreachable, refused by the guard, too slow, too large, or unreadable: all the other household's to mend.
-    return null;
-  }
+export async function lockLink(tx: Tx, linkId: string, mode: "share" | "update"): Promise<boolean> {
+  // Not FOR UPDATE: a request's nonce and a photo refer to the link, and inserting either would wait for it.
+  const rows =
+    mode === "share"
+      ? await tx.$queryRaw<unknown[]>`SELECT 1 FROM link WHERE id = ${linkId}::uuid FOR SHARE`
+      : await tx.$queryRaw<unknown[]>`
+          SELECT 1 FROM link WHERE id = ${linkId}::uuid FOR NO KEY UPDATE`;
+  return rows.length > 0;
 }
 
 /**
- * Keeps a fetched photo: its files first, then its row in the linked album, unless the push dropped it or the album
- * went while it was fetched, when the files go again.
+ * Gives the link's copies, fetched before #2168 or by an older version since, their link and their id there, which a
+ * listing knows them by. Before #1377 a photo in two albums was fetched twice, so one of them is taken, a hidden one
+ * first, and the other leaves once the listing holds the first.
  *
- * Concurrency: the waiting row is locked before the photo is made, so a push or an unshare deleting it waits, and then
- * finds the photo and takes it out ({@link leaveUnlistedPhotos}).
+ * Side effects: sets `link_id` and `source_ref` on those photos.
  *
- * @param db - The database client.
- * @param photo - The photo.
- * @param rendered - Its renditions.
- * @param deps - The time and the environment.
- * @returns Whether it was kept.
- *
- * Side effects: writes the photo's files and its `photo`, `album_photo`, and `linked_photo` rows; publishes `photo`
- *   and `album` notices.
+ * @param tx - The transaction, holding the link's update lock. It calls this before it deletes any `linked_photo` row,
+ *   the only thing that says which photo a copy is of.
+ * @param linkId - The link.
  */
-async function keep(
-  db: Db,
-  photo: Waiting,
-  rendered: Awaited<ReturnType<typeof makeRenditions>>,
-  deps: LinkedPhotoDeps & { readonly now: Temporal.Instant },
-): Promise<boolean> {
-  const id = uuidv7();
-  const displayKey = mediaKey(id, "display", "webp");
-  const thumbKey = mediaKey(id, "thumb", "webp");
-  await writePhotoFiles(
-    id,
-    [
-      { key: displayKey, bytes: rendered.display.bytes },
-      { key: thumbKey, bytes: rendered.thumb.bytes },
-    ],
-    deps.env,
-  );
-  const kept = await db.$transaction(async (tx) => {
-    const waiting = await tx.$queryRaw<{ id: string }[]>`
-      SELECT lp."id" FROM "linked_photo" lp JOIN "album" a ON a."id" = lp."album_id"
-      WHERE lp."id" = ${photo.id}::uuid AND lp."photo_id" IS NULL AND a."deleted_at" IS NULL
-      FOR UPDATE OF lp`;
-    if (waiting.length === 0) return false;
-    await tx.photo.create({
-      data: {
-        id,
-        source: "linked",
-        sourceRef: photo.id,
-        displayKey,
-        thumbKey,
-        status: "ready",
-        width: rendered.display.width,
-        height: rendered.display.height,
-        displaySize: await displayRenditionSize(tx),
-        bytes: rendered.display.bytes.length + rendered.thumb.bytes.length,
-        caption: photo.caption,
-        takenAt: photo.takenAt,
-        sortedAt: photo.takenAt ?? fromInstant(deps.now),
-        albums: { create: { albumId: photo.albumId } },
-      },
-    });
-    await tx.linkedPhoto.update({ where: { id: photo.id }, data: { photoId: id, failures: 0 } });
-    await publishChange(tx, ["photo", "album"], [id, photo.albumId]);
-    return true;
+export async function claimPhotos(tx: Tx, linkId: string): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE photo SET link_id = ${linkId}::uuid, source_ref = found.ref
+    FROM (
+      SELECT DISTINCT ON (lp.remote_id) lp.remote_id::text AS ref, p.id
+      FROM linked_photo lp JOIN album a ON a.id = lp.album_id JOIN photo p ON p.id = lp.photo_id
+      WHERE a.link_id = ${linkId}::uuid AND p.link_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM photo taken
+        WHERE taken.source = 'linked' AND taken.link_id = ${linkId}::uuid AND taken.source_ref = lp.remote_id::text)
+      ORDER BY lp.remote_id, p.hidden DESC
+    ) found
+    WHERE photo.id = found.id`;
+}
+
+/**
+ * Makes a linked album hold exactly the photos a push lists. Each is ready at once, since its picture stays with the
+ * other household: a new row, or the row it had, which comes back if it left, and takes the push's caption, date, and
+ * size. A copy stored here becomes one the other household has. Its files stay until a later release (#2169).
+ *
+ * Side effects: writes `photo`, `linked_photo`, and `album_photo` rows. The caller then takes out what no album lists,
+ * and publishes the notices.
+ *
+ * @param tx - The transaction, as for {@link claimPhotos}, which has run.
+ * @param album - The linked album.
+ * @param album.id - Its id.
+ * @param album.linkId - Its link.
+ * @param listed - The photos, by the other household's id for each.
+ * @param now - The time.
+ * @returns The photos that are new, came back, or changed.
+ */
+export async function keepListed(
+  tx: Tx,
+  album: { readonly id: string; readonly linkId: string },
+  listed: ReadonlyMap<string, ListedPhoto>,
+  now: Temporal.Instant,
+): Promise<string[]> {
+  const refs = [...listed.keys()];
+  const rows = [...listed].map(([ref, { caption, takenAt, width, height }]) => {
+    const id = uuidv7();
+    // The address's form, as for any photo. What the other household sends is typed by its own bytes.
+    const keys = { display: mediaKey(id, "display", "webp"), thumb: mediaKey(id, "thumb", "webp") };
+    return { id, ref, ...keys, caption, taken: takenAt?.toString() ?? null, width, height };
   });
-  if (!kept) await discardPhotoFiles(id, deps.env);
-  return kept;
-}
-
-/**
- * Keeps a waiting photo as the copy already kept of the same photo in another album the same link shares, without
- * fetching it again: the other household may share one photo in several albums, and each would otherwise be fetched
- * and stored once per album.
- *
- * Concurrency: the waiting row and the row holding the copy are both locked, so a push or an unshare deleting the
- * holder waits until this row holds the copy too, and its {@link leaveUnlistedPhotos} then keeps the copy; one that
- * deleted the holder first leaves nothing found here, and the photo is fetched instead.
- *
- * @param db - The database client.
- * @param photo - The waiting photo.
- * @returns Whether a copy was found and kept for it.
- *
- * Side effects: adds the copy to the album (`album_photo`) and links the `linked_photo` row to it; publishes `photo`
- *   and `album` notices.
- */
-async function keepExistingCopy(db: Db, photo: Waiting): Promise<boolean> {
-  return db.$transaction(async (tx) => {
-    const found = await tx.$queryRaw<{ photo_id: string }[]>`
-      SELECT other."photo_id" FROM "linked_photo" lp
-        JOIN "album" a ON a."id" = lp."album_id"
-        JOIN "album" oa ON oa."link_id" = a."link_id"
-        JOIN "linked_photo" other ON other."album_id" = oa."id" AND other."remote_id" = lp."remote_id"
-        JOIN "photo" p ON p."id" = other."photo_id"
-      WHERE lp."id" = ${photo.id}::uuid AND lp."photo_id" IS NULL AND a."deleted_at" IS NULL
-        AND oa."deleted_at" IS NULL AND p."deleted_at" IS NULL
-      LIMIT 1
-      FOR UPDATE OF lp, other`;
-    const photoId = found[0]?.photo_id;
-    if (photoId === undefined) return false;
-    await tx.albumPhoto.createMany({
-      data: [{ albumId: photo.albumId, photoId }],
-      skipDuplicates: true,
-    });
-    await tx.linkedPhoto.update({ where: { id: photo.id }, data: { photoId, failures: 0 } });
-    await publishChange(tx, ["photo", "album"], [photoId, photo.albumId]);
-    return true;
-  });
-}
-
-/**
- * Fetches the photos of linked albums that wait, the longest waiting first, up to 20 a run: each from the household
- * that shares it, kept as this household's own, or as the copy already kept of the same photo in another of the
- * link's albums. A failure waits 15 minutes, doubling up to a day.
- *
- * Network calls: one signed GET per photo not kept already to the other household. Side effects: as {@link keep}
- * and {@link keepExistingCopy}; a failure's count
- * and next try on its `linked_photo` row.
- *
- * @param db - The database client.
- * @param deps - The fetch, the time, the secret, and the environment.
- * @returns How many were kept and how many failed.
- */
-export async function fetchDueLinkedPhotos(
-  db: Db,
-  deps: LinkedPhotoDeps = {},
-): Promise<{ fetched: number; failed: number; unreadable?: true }> {
-  const now = deps.now ?? nowInstant();
-  // A link key this APP_SECRET_KEY can't read signs nothing, so nothing is fetched or put off (#1942).
-  if ((await linkKeyState(db, deps)) === "unreadable") {
-    return { fetched: 0, failed: 0, unreadable: true };
-  }
-  const rows = await db.linkedPhoto.findMany({
-    where: {
-      photoId: null,
-      nextFetchAt: { lte: fromInstant(now) },
-      // A link waiting to be linked again fetches nothing: the other household would refuse the new key (#1938).
-      album: { deletedAt: null, link: { is: { relinkNeededAt: null } } },
-    },
-    include: {
-      album: { select: { link: { select: { peerAddress: true, peerLinkId: true } } } },
-    },
-    orderBy: { nextFetchAt: "asc" },
-    take: BATCH,
-  });
-  const done = { fetched: 0, failed: 0 };
-  for (const row of rows) {
-    const { link } = row.album;
-    if (link === null) continue;
-    const photo: Waiting = { ...row, link };
-    if (await keepExistingCopy(db, photo)) {
-      done.fetched += 1;
-      continue;
-    }
-    const rendered = await download(db, photo, { ...deps, now });
-    if (rendered !== null) {
-      if (await keep(db, photo, rendered, { ...deps, now })) done.fetched += 1;
-      continue;
-    }
-    const failures = row.failures + 1;
-    const minutes = Math.min(MAX_BACKOFF_MINUTES, RETRY_MINUTES * 2 ** (failures - 1));
-    await db.linkedPhoto.updateMany({
-      where: { id: row.id, photoId: null },
-      data: { failures, nextFetchAt: fromInstant(now.add({ minutes })) },
-    });
-    done.failed += 1;
-  }
-  return done;
+  // One statement for them all: a push lists up to 5,000. A row there already keeps its `hidden`, and a new one takes it
+  // from any other link's row for the photo.
+  const changed = await tx.$queryRaw<{ id: string }[]>`
+    INSERT INTO photo AS p (id, source, storage, link_id, source_ref, display_key, thumb_key, caption, taken_at,
+      sorted_at, width, height, hidden, updated_at)
+    SELECT n.id, 'linked', 'linked', ${album.linkId}::uuid, n.ref, n.display, n.thumb, n.caption, n.taken,
+      COALESCE(n.taken, ${fromInstant(now)}::timestamptz), n.width, n.height,
+      n.ref IN (SELECT source_ref FROM photo WHERE source = 'linked' AND hidden AND source_ref IS NOT NULL), now()
+    FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS n(id uuid, ref text, display text, thumb text,
+      caption text, taken timestamptz, width int, height int)
+    ON CONFLICT (link_id, source_ref) WHERE source = 'linked' DO UPDATE SET
+      storage = 'linked', status = 'ready', error = NULL, bytes = NULL, display_size = NULL, deleted_at = NULL,
+      caption = EXCLUDED.caption, taken_at = EXCLUDED.taken_at,
+      sorted_at = COALESCE(EXCLUDED.taken_at, p.created_at), width = EXCLUDED.width, height = EXCLUDED.height,
+      updated_at = now()
+    WHERE (p.storage, p.deleted_at, p.caption, p.taken_at, p.width, p.height) IS DISTINCT FROM
+      (EXCLUDED.storage, NULL::timestamptz, EXCLUDED.caption, EXCLUDED.taken_at, EXCLUDED.width, EXCLUDED.height)
+    RETURNING p.id`;
+  await tx.linkedPhoto.deleteMany({ where: { albumId: album.id, remoteId: { notIn: refs } } });
+  await tx.$executeRaw`
+    INSERT INTO linked_photo AS lp (id, album_id, remote_id, caption, taken_at, width, height, photo_id)
+    SELECT uuidv7(), ${album.id}::uuid, p.source_ref::uuid, p.caption, p.taken_at, p.width, p.height, p.id
+    FROM photo p
+    WHERE p.source = 'linked' AND p.link_id = ${album.linkId}::uuid AND p.source_ref = ANY(${refs}::text[])
+    ON CONFLICT (album_id, remote_id) DO UPDATE SET caption = EXCLUDED.caption, taken_at = EXCLUDED.taken_at,
+      width = EXCLUDED.width, height = EXCLUDED.height, photo_id = EXCLUDED.photo_id
+    WHERE (lp.caption, lp.taken_at, lp.width, lp.height, lp.photo_id) IS DISTINCT FROM
+      (EXCLUDED.caption, EXCLUDED.taken_at, EXCLUDED.width, EXCLUDED.height, EXCLUDED.photo_id)`;
+  await tx.$executeRaw`
+    DELETE FROM album_photo ap WHERE ap.album_id = ${album.id}::uuid AND NOT EXISTS (
+      SELECT 1 FROM linked_photo lp WHERE lp.album_id = ap.album_id AND lp.photo_id = ap.photo_id)`;
+  await tx.$executeRaw`
+    INSERT INTO album_photo (album_id, photo_id)
+    SELECT album_id, photo_id FROM linked_photo WHERE album_id = ${album.id}::uuid AND photo_id IS NOT NULL
+    ON CONFLICT DO NOTHING`;
+  return changed.map((photo) => photo.id);
 }
 
 /**
  * Takes out of the library, softly, every linked photo no `linked_photo` row holds any more: one its album's push no
- * longer lists, or whose album was unshared or unlinked. It looks for every such photo rather than those the caller
- * deleted rows for, so a photo kept by a fetch that committed meanwhile goes too.
+ * longer lists, or whose album was unshared or unlinked. Then marks the link's pictures: one chosen from such a photo
+ * is unavailable, since the other household wouldn't send it any more, and one whose photo is listed again is back. A
+ * picture is never deleted for that, as with Immich's (docs/decisions/2165-immich-picture-references.md).
  *
- * Side effects: sets `deleted_at` on those photos. The caller publishes the notice, and removes their files once the
- * transaction has committed ({@link removeLeftPhotoFiles}), since files can't roll back.
+ * Side effects: sets `deleted_at` on those photos; writes the pictures' `status`, `error`, and `link_id`, and publishes
+ * notices for everything that can show a picture when any changed. The caller publishes the photos' notice, and
+ * removes the files of those stored here once the transaction has committed ({@link removeLeftPhotoFiles}), since files
+ * can't roll back.
  *
- * @param tx - The transaction.
+ * @param tx - The transaction, holding the link's update lock.
+ * @param linkId - The link.
  * @param now - When they leave.
  * @returns The photos that left.
  */
-export async function leaveUnlistedPhotos(tx: Tx, now: Temporal.Instant): Promise<string[]> {
+export async function leaveUnlistedPhotos(
+  tx: Tx,
+  linkId: string,
+  now: Temporal.Instant = nowInstant(),
+): Promise<string[]> {
   const leaving = await tx.photo.findMany({
     where: { source: "linked", deletedAt: null, linkedFrom: { none: {} } },
     select: { id: true },
@@ -272,21 +169,43 @@ export async function leaveUnlistedPhotos(tx: Tx, now: Temporal.Instant): Promis
       data: { deletedAt: fromInstant(now) },
     });
   }
+  const link = Prisma.sql`${linkId}::uuid`;
+  // A picture whose link went (the households were unlinked) belongs to the next link that lists its photo.
+  const marked = await tx.$executeRaw`
+    UPDATE photo SET link_id = ${link}, updated_at = now(),
+      status = (CASE WHEN m.listed THEN 'ready' ELSE 'failed' END)::photo_status,
+      error = CASE WHEN m.listed THEN NULL ELSE 'unavailable' END
+    FROM (
+      SELECT pic.id, pic.status, EXISTS (
+        SELECT 1 FROM photo p WHERE p.source = 'linked' AND p.link_id = ${link} AND p.source_ref = pic.source_ref
+          AND p.deleted_at IS NULL) AS listed
+      FROM photo pic
+      WHERE pic.source = 'picture' AND pic.storage = 'linked' AND (pic.link_id = ${link} OR pic.link_id IS NULL)
+    ) m
+    WHERE photo.id = m.id AND m.listed <> (m.status = 'ready')`;
+  // A request for a reward shows the reward's picture too.
+  if (marked > 0) await publishChange(tx, ["member", "routine", "reward", "redemption"]);
   return ids;
 }
 
 /**
- * Removes the files of linked photos that left, once their removal has committed. A failure leaves them for the
- * purge, which removes a deleted photo's files 30 days on.
+ * Removes the files of linked photos that left, of those fetched before #2168, once their removal has committed.
  *
+ * @param db - The database client, for the report of a failure.
+ * @param where - The route's pattern, for the same.
  * @param ids - The photos.
- * @param env - The environment.
  *
- * Side effects: deletes `photos/<id>/` for each.
+ * Side effects: deletes `photos/<id>/` for each. One that fails is logged and reported, and its files stay until the
+ *   purge takes the row, 30 days on.
  */
 export async function removeLeftPhotoFiles(
+  db: Db,
+  where: string,
   ids: readonly string[],
-  env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<void> {
-  for (const id of ids) await removePhotoFiles(id, env).catch(() => undefined);
+  await removeAfterCommit(
+    db,
+    where,
+    ids.map((id) => () => removePhotoFiles(id)),
+  );
 }

@@ -12,7 +12,7 @@ enum PhotoSource {
   picture
   /// A relative's photo through an upload link, approved while Immich isn't connected (PHO-8).
   upload
-  /// A linked household's photo from an album it shares here, kept as this household's own copy (LNK-2).
+  /// A linked household's photo from an album it shares here (LNK-2).
   linked
   /// The picture of a page a list comment links to (LST-13).
   link
@@ -87,7 +87,9 @@ model Photo {
   /// `immich` once Immich was asked for it and sent it (#2167). That alone says that its files may go, which #2169 does.
   storage            PhotoStorage @default(local)
   /// The link to the household that has a `linked` picture. CHECKed: only a deleted or failed photo may lack it, so
-  /// unlinking takes that household's photos out before it deletes the link, which sets this null.
+  /// unlinking takes that household's photos out before it deletes the link, which sets this null. A `linked` photo is
+  /// one row for its link and its `source_ref`: a unique index over those rows alone, which only its migration can say
+  /// (`photo_linked_once_key`).
   linkId             String?     @map("link_id") @db.Uuid
   link               Link?       @relation(fields: [linkId], references: [id], onDelete: SetNull)
   /// The source's own reference: an Immich asset id, a linked household's id for the photo, or the recipe page's image
@@ -112,7 +114,7 @@ model Photo {
   avatarOf           Member[]      @relation("MemberAvatar")
   routineSteps       RoutineStep[]
   rewards            Reward[]
-  // A linked copy's places in the linked household's shared albums: one copy for a photo in several of them.
+  // A linked photo's places in the linked household's shared albums: one row for a photo in several of them.
   linkedFrom         LinkedPhoto[]
   uploadedAs         PhotoUpload?
   albums             AlbumPhoto[]

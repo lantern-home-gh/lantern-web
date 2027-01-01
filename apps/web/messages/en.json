@@ -2054,7 +2054,7 @@
     },
     "links": {
       "title": "Linked households",
-      "intro": "Link with another family's Lantern, such as the grandparents', to share chosen calendars and photo albums with each other. Each side keeps a copy of what the other shares, so it still shows while the other is offline, until either side unlinks.",
+      "intro": "Link with another family's Lantern, such as the grandparents', to share chosen calendars and photo albums with each other. Each side keeps a copy of the calendars the other shares, so they still show while the other is offline. Photos come from the other household each time they're shown. Everything shared stays until either side unlinks.",
       "invite": {
         "title": "Invite a household",
         "description": "Make a code and give it to the other household's admin, by message or in person. It works once, for an hour.",
@@ -2081,7 +2081,7 @@
       "empty": "No linked households yet.",
       "unlinkTitle": "Unlink from {name}?",
       "unlinkDescription": "What you share with {name} goes from their Lantern, and what they share goes from yours. You can link again with a new invitation.",
-      "unlinkRelinkDescription": "What {name} shares goes from your Lantern. {name} keeps what you shared until they unlink you too, since their Lantern can't check your new key. Then send them a new invitation.",
+      "unlinkRelinkDescription": "What {name} shares goes from your Lantern. {name} keeps the calendars you shared, but not your photos, until they unlink you too, since their Lantern can't check your new key. Then send them a new invitation.",
       "card": {
         "heard": "Last heard from {when}",
         "notHeard": "Not heard from yet",

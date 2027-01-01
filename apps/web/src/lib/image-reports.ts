@@ -3,7 +3,8 @@
 
 // The browser doesn't say why an image failed, so the first few failures in a page load ask the same address again
 // for one byte and report the server's answer as a word, once per word: a grid of sixty refused photos is one report.
-// What the household's own Immich is to blame for isn't reported, since a change to Lantern can't mend it.
+// What the household's own Immich, or a linked household, is to blame for isn't reported, since a change to Lantern
+// can't mend it.
 "use client";
 
 import { apiEndpoint, problemSchema } from "@app/shared";
@@ -17,13 +18,19 @@ export type ImageFailure =
 const MAX_PROBES = 5;
 
 /**
- * Immich's codes that are no fault of Lantern's: it's down, it refuses the key, or it no longer has the photo, which
- * leaves at the next sync. Not `immich_bad_response`: a picture Lantern couldn't read may be one it should learn to.
+ * The codes that are no fault of Lantern's. Immich is down, refuses the key, or no longer has the photo, which leaves at
+ * the next sync. Or a linked household is down (or its Immich is), refuses this one, no longer shares the photo, or
+ * can't be asked until an admin links the two again. Not the two `bad_response`s: a picture Lantern couldn't read may be
+ * one it should learn to.
  */
 const HOUSEHOLDS_OWN: ReadonlySet<string> = new Set([
   "immich_unreachable",
   "immich_unauthorized",
   "immich_not_found",
+  "link_unreachable",
+  "link_refused",
+  "link_not_found",
+  "link_paused",
 ]);
 
 /**
@@ -48,7 +55,7 @@ const reported = new Set<ImageFailure>();
  */
 export function imageFailureOf(status: number, code?: string): ImageFailure | null {
   if (code !== undefined && HOUSEHOLDS_OWN.has(code)) return null;
-  if (code === "immich_bad_response") return "unreadable";
+  if (code === "immich_bad_response" || code === "link_bad_response") return "unreadable";
   if (status === 401) return "refused";
   if (status === 403) return "forbidden";
   if (status === 404 || status === 410) return "missing";
@@ -73,8 +80,8 @@ export function isMediaAddress(src: string): boolean {
 
 /**
  * Reports a household image that failed to load, with the reason the server gives, once per reason a page load.
- * Nothing is reported offline, for an address that isn't Lantern's media, for a failure of the household's own Immich,
- * or while the household sends no reports (the demo never does).
+ * Nothing is reported offline, for an address that isn't Lantern's media, for a failure of the household's own Immich or
+ * a linked household, or while the household sends no reports (the demo never does).
  *
  * @param src - The address that failed, as the `<img>` had it (in the phone app, with its media ticket).
  * @param fetcher - The fetch to ask with; tests pass a fake.

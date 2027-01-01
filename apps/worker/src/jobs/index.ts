@@ -6,7 +6,6 @@ import { backupJob, backupNowJob } from "./backup";
 import { checkUpdatesJob } from "./check-updates";
 import { approveUploadJob } from "./approve-upload";
 import { fetchLinkPreviewsJob } from "./fetch-link-previews";
-import { fetchLinkedPhotosJob } from "./fetch-linked-photos";
 import { checkNewProductsJob, findProductDuplicatesJob } from "./find-product-duplicates";
 import type { JobDefinition } from "./job";
 import { purgeDeletedJob } from "./purge-deleted";
@@ -43,7 +42,6 @@ export const jobs: readonly JobDefinition[] = [
   syncListsJob,
   importRecipeBoxJob,
   sendLinkSharesJob,
-  fetchLinkedPhotosJob,
   fetchLinkPreviewsJob,
   findProductDuplicatesJob,
   checkNewProductsJob,
@@ -51,3 +49,9 @@ export const jobs: readonly JobDefinition[] = [
   addBudgetRepeatsJob,
   sendReportsJob,
 ];
+
+/**
+ * Jobs an older version scheduled that this one doesn't have. pg-boss keeps a schedule until it's told otherwise, and
+ * would go on queuing a job every minute that nobody takes.
+ */
+export const retiredQueues: readonly string[] = ["fetch-linked-photos"];

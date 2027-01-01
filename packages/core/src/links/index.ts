@@ -37,12 +37,6 @@ export {
   removeLink,
   type LinkDeps,
 } from "./links";
-export {
-  fetchDueLinkedPhotos,
-  leaveUnlistedPhotos,
-  removeLeftPhotoFiles,
-  type LinkedPhotoDeps,
-} from "./linked-photos";
 export { openSharedPhoto } from "./media";
 export { fetchLinked, sendLinked, type LinkSendDeps } from "./send";
 export {

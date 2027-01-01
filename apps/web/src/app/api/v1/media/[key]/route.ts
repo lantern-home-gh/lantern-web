@@ -1,5 +1,5 @@
 // route.ts: GET /api/v1/media/:key (PHO): a photo, or a video's clip, from Lantern's files, here or in its storage bucket,
-// or passed on from Immich, for anyone signed in to the household or a paired display.
+// or passed on from Immich or a linked household, for anyone signed in to the household or a paired display.
 
 // Photos are private: the browser may cache one for good (a key never changes its picture), but nothing shared may, and
 // the file can't run as anything but an image or a video. Any file can be asked for in ranges, which is how a video
@@ -21,12 +21,14 @@ interface Params {
  * Sends the file, or 304 when the browser's copy is current, or 206 with the one range a `Range` header asks for
  * (`parseByteRange`) while `If-Range` names the current ETag or is absent. 400 for a malformed key; 401 without
  * credentials or with a ticket malformed, forged, expired, or for a signed-out app; 404 for an unknown, hidden, or
- * deleted photo, or one neither Lantern nor Immich has; 416 for a range past the file's end; 502 with Immich's code when
- * the photo is there and Immich doesn't answer, or `photos_unreachable` when the storage bucket doesn't. Only a 200, a
- * 206, and a 304 may be kept, and a clip from Immich, which has no ETag, not at all.
+ * deleted photo, or one nobody has; 416 for a range past the file's end; 502 when the photo is there and Immich, or the
+ * linked household that shares it (LNK-2), doesn't send it, with the code that says why, or `photos_unreachable` when the
+ * storage bucket doesn't answer. Only a 200, a 206, and a 304 may be kept, and a clip from Immich, which has no ETag, not
+ * at all.
  *
- * Network calls: Immich or the storage bucket, for a photo whose row says it's there, after every check, and never for a
- * HEAD or a 304. Where a bucket is set, it's also asked for a photo that should be on this server's disk and isn't.
+ * Network calls: Immich, the linked household, or the storage bucket, for a photo whose row says it's there, after every
+ * check, and never for a HEAD or a 304. Where a bucket is set, it's also asked for a photo that should be on this server's
+ * disk and isn't.
  */
 export const GET = defineRoute<undefined, undefined, Params>({
   method: "GET",

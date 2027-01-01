@@ -3,7 +3,7 @@
 
 import { getDb, getDbPoolSize, planAllows, recordServerError, type Logger } from "@app/core";
 import { PgBoss } from "pg-boss";
-import { jobs as allJobs } from "./jobs";
+import { jobs as allJobs, retiredQueues } from "./jobs";
 import type { JobDefinition } from "./jobs/job";
 
 /** A running worker. */
@@ -23,7 +23,7 @@ export const STOP_TIMEOUT_MS = 8_000;
 
 /**
  * Starts the worker: installs or upgrades pg-boss's tables in its own `pgboss` schema, creates each job's queue and
- * schedule, and starts polling for jobs.
+ * schedule, drops the schedules of jobs Lantern no longer has, and starts polling for jobs.
  *
  * Side effects: database writes (pg-boss's schema, queues, and schedules); holds a connection pool until stopped;
  * logs each job that throws, at error level, before pg-boss retries it, and keeps one that failed for good as an error
@@ -88,6 +88,7 @@ export async function startWorker(options: {
         await boss.schedule(job.queue, job.cron);
       }
     }
+    for (const queue of retiredQueues) await boss.unschedule(queue);
   } catch (error) {
     // Close the pool, or its open connections would keep the failed process from exiting.
     await boss.stop({ graceful: false });

@@ -434,7 +434,7 @@ export async function removeLink(
     return { link: found, left };
   });
   if (removed === null) return false;
-  await removeLeftPhotoFiles(removed.left);
+  await removeLeftPhotoFiles(db, "/api/v1/links/:id", removed.left);
   const { link } = removed;
   try {
     const answer = await sendLinked(
@@ -472,7 +472,7 @@ export async function receiveUnlink(db: Db, linkId: string): Promise<void> {
     if (count > 0) await publishChange(tx, ["link"], [linkId]);
     return leaving;
   });
-  await removeLeftPhotoFiles(left);
+  await removeLeftPhotoFiles(db, "/api/v1/links/unlink", left);
 }
 
 /**

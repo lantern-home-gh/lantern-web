@@ -49,6 +49,7 @@ function open(key: string) {
     source: "upload",
     sourceRef: null,
     sourceChecksum: null,
+    linkId: null,
   } as const;
   // Only a picture Immich has needs the database, for the connection.
   return openPicture({} as Db, row, key);
@@ -142,6 +143,7 @@ describe("openPicture, from Immich", () => {
     source: "immich",
     sourceRef: "beach",
     sourceChecksum: "sum-beach",
+    linkId: null,
   } as const;
   const { state, fetch } = fakeImmich({ assets: [{ id: "beach", albumIds: [] }] });
 

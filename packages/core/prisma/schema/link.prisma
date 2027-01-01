@@ -122,8 +122,8 @@ model LinkAlbumShare {
 }
 
 /// A photo a linked household shares here, in one of its albums (LNK-2): its id there, caption, date, and size as
-/// pushed, and the photo it became here once the worker fetched it (null until then, and after a failed try, until
-/// `next_fetch_at`). Leaving the pushed list leaves the photo. Cascades with the album.
+/// pushed, and its row in the library. Leaving the pushed list takes the photo out of the library too, unless another of
+/// the link's albums lists it. Cascades with the album.
 model LinkedPhoto {
   id          String    @id @default(uuid(7)) @db.Uuid
   albumId     String    @map("album_id") @db.Uuid
@@ -133,9 +133,11 @@ model LinkedPhoto {
   takenAt     DateTime? @map("taken_at") @db.Timestamptz(3)
   width       Int?
   height      Int?
-  /// The copy kept here, shared by the rows of the same photo in the link's other albums, so it's fetched once.
+  /// The library's photo, shared by the rows of the same photo in the link's other albums. Null only for one a version
+  /// before #2168 hadn't fetched yet, until the next push.
   photoId     String?   @map("photo_id") @db.Uuid
   photo       Photo?    @relation(fields: [photoId], references: [id], onDelete: SetNull)
+  /// Nothing reads these two since #2168. They stay for a release, so that going back to the version before still works.
   failures    Int       @default(0)
   nextFetchAt DateTime  @default(now()) @map("next_fetch_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

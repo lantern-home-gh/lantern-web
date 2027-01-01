@@ -2,7 +2,7 @@
 
 // Making an invitation, unlinking, and unsharing are refused with 409 keys_unreadable, and nothing is deleted here, so
 // the other household is never left with a link or share this side can't tell it about. Answering an invitation from
-// a household whose own key is paused is `link_peer_paused`, not "can't reach".
+// a household whose own key is paused is `link_peer_paused`, not "can't reach". Its photos here can't be asked for.
 
 process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
@@ -13,12 +13,14 @@ import {
   deriveKey,
   encryptSecret,
   getDb,
+  receiveSharedAlbum,
   removeLink,
   unshareAlbum,
   unshareCalendar,
 } from "@app/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { call, seedCalendar, type EventSeed } from "../events/test-support";
+import { GET as VIEW } from "../media/[key]/route";
 import { POST as INVITE } from "./invitations/route";
 
 vi.mock("@/server/principal", () => import("../events/test-support"));
@@ -81,6 +83,22 @@ describe("while this household's link key can't be read", () => {
 
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ code: "keys_unreadable" });
+  });
+
+  // Nothing is sent: the request would be refused, and the address here is nobody's.
+  it("says that the other household's photos can't be asked for, not that they're gone", async () => {
+    await receiveSharedAlbum(db, LINK, {
+      albumId: ELSEWHERE,
+      name: "Summer",
+      photos: [{ id: ELSEWHERE, caption: null, takenAt: null, width: null, height: null }],
+    });
+    const { thumbKey: key } = await db.photo.findFirstOrThrow({ where: { linkId: LINK } });
+    const answer = await call(VIEW, "GET", `/api/v1/media/${key}`, {
+      principal: seed.child,
+      params: { key },
+    });
+    expect(answer.status).toBe(502);
+    expect(await answer.json()).toMatchObject({ code: "link_paused" });
   });
 
   it("refuses unlinking and unsharing, deleting nothing", async () => {

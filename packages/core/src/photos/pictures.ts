@@ -19,6 +19,7 @@ import type { Photo } from "../generated/prisma/client";
 import { uuidv7 } from "../ids";
 import type { makeRenditions } from "../images/process";
 import { lockConnection } from "../immich/leave";
+import { lockLink } from "../links/linked-photos";
 import { BodyTooLargeError, readCappedBytes } from "../net/read-body";
 import type { Principal } from "../principal";
 import { refuseIfFull } from "../storage/limit";
@@ -40,8 +41,9 @@ const PICTURE_DISPLAY_SIZE = 1024;
 /**
  * The picture a write names (PHO-1, Section 5), a `picture` photo of its own, so it outlives the photo leaving its
  * albums and never shows in the library, the albums, or the screensaver. A photo Immich has is named by its asset id,
- * and the picture shows for as long as Immich has it; one stored here has its renditions copied. A picture already made
- * is used as it is, so a write keeping its picture makes nothing.
+ * and the picture shows for as long as Immich has it. One a linked household has is named too, and shows for as long as
+ * that household shares it. One stored here has its renditions copied. A picture already made is used as it is, so a
+ * write keeping its picture makes nothing.
  *
  * The picture is made before the caller's own write, files first and then its row, as a recipe's photo is stored: a
  * write that then fails leaves a picture nothing uses, which the purge removes after a day. It isn't an upload, even
@@ -55,7 +57,8 @@ const PICTURE_DISPLAY_SIZE = 1024;
  * @param env - The environment, for the photo directory.
  * @returns The picture's id.
  * @throws ValidationFailedError `unknown_photo` for anything else: missing, deleted, hidden, not ready, or a recipe's
- *   photo, one whose files are gone that Immich doesn't have either, or one Immich has once it's disconnected.
+ *   photo, one whose files are gone that Immich doesn't have either, or one elsewhere once Immich is disconnected or
+ *   the households are unlinked.
  */
 export async function pictureFor(
   db: Db,
@@ -69,14 +72,16 @@ export async function pictureFor(
       hidden: false,
       OR: [
         { source: { in: [...LIBRARY_SOURCES] }, status: "ready" },
-        // Ready or not: a routine is saved with every step's picture, and one Immich doesn't have now mustn't stop it.
+        // Ready or not: a routine is saved with every step's picture, and one that's away now mustn't stop it.
         { source: "picture" },
       ],
     },
   });
   if (photo === null) throw unknownPhoto();
   if (photo.source === "picture") return photo.id;
-  if (photo.storage === "immich") return namePhoto(db, photo);
+  if (photo.storage === "immich" || photo.storage === "linked") {
+    return namePhoto(db, photo, photo.storage);
+  }
   const id = uuidv7();
   const copy = async (key: string) => {
     const parsed = parseMediaKey(key);
@@ -90,7 +95,9 @@ export async function pictureFor(
     // absence then means the photo just left the library, the same refusal as a hidden or deleted row, not a server
     // fault. Or the files were lost, in a restore without them, say. The library then shows the photo from Immich
     // (photos/source.ts), so it can be chosen too. Only a sync sets a checksum: without one the asset id is made up.
-    if (photo.source === "immich" && photo.sourceChecksum !== null) return namePhoto(db, photo);
+    if (photo.source === "immich" && photo.sourceChecksum !== null) {
+      return namePhoto(db, photo, "immich");
+    }
     throw unknownPhoto();
   }
   await writePhotoFiles(id, [display, thumb], env);
@@ -116,32 +123,40 @@ export async function pictureFor(
 }
 
 /**
- * A picture that names a photo Immich has, and stores nothing of it.
+ * A picture that names a photo Immich or a linked household has, and stores nothing of it.
  *
  * Side effects: inserts the `picture` row.
  *
  * @param db - The database client.
  * @param photo - The library photo.
+ * @param storage - Who has it.
  * @returns The picture's id.
- * @throws ValidationFailedError `unknown_photo` once Immich is disconnected or the photo has left the library.
+ * @throws ValidationFailedError `unknown_photo` once Immich is disconnected, the households are unlinked, or the photo
+ *   has left the library.
  */
-async function namePhoto(db: Db, photo: Photo): Promise<string> {
-  const { sourceRef, sourceChecksum, width, height } = photo;
+async function namePhoto(db: Db, photo: Photo, storage: "immich" | "linked"): Promise<string> {
+  const { sourceRef, sourceChecksum, linkId, width, height } = photo;
   const id = uuidv7();
   await db.$transaction(async (tx) => {
-    // Disconnected since the photo was read: that marked every picture Immich has, and nothing would mark this one.
-    if ((await lockConnection(tx, "share")) === null) throw unknownPhoto();
+    // Disconnected or unlinked since the photo was read: that marked every such picture, and nothing would mark this
+    // one. The lock also keeps the photo from leaving until the picture is made.
+    const isThere =
+      storage === "immich"
+        ? (await lockConnection(tx, "share")) !== null
+        : linkId !== null && (await lockLink(tx, linkId, "share"));
+    if (!isThere) throw unknownPhoto();
     const where = { id: photo.id, deletedAt: null, hidden: false };
     if ((await tx.photo.count({ where })) === 0) throw unknownPhoto();
     await tx.photo.create({
       data: {
         id,
         source: "picture",
-        storage: "immich",
+        storage,
+        linkId,
         sourceRef,
         // For the picture's ETag.
         sourceChecksum,
-        // The address's form, as for any photo. What Immich sends is typed by its own bytes.
+        // The address's form, as for any photo. What's sent is typed by its own bytes.
         displayKey: mediaKey(id, "display", "webp"),
         thumbKey: mediaKey(id, "thumb", "webp"),
         width,

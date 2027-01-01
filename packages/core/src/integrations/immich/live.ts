@@ -300,9 +300,16 @@ class Call {
  *
  * @param send - Sends a request.
  * @param gate - The server's gate.
+ * @param stillPath - Where a still is: in Immich's API by default, or a linked household's own route (links/live.ts),
+ *   whose pictures need the same limits and checks.
  * @returns The calls.
  */
-export function liveCalls(send: LiveSend, gate: LiveGate): LiveCalls {
+export function liveCalls(
+  send: LiveSend,
+  gate: LiveGate,
+  stillPath: (id: string, size: StillSize) => string = (id, size) =>
+    `/assets/${encodeURIComponent(id)}/thumbnail?size=${size}`,
+): LiveCalls {
   const { limits } = gate;
 
   /**
@@ -348,7 +355,7 @@ export function liveCalls(send: LiveSend, gate: LiveGate): LiveCalls {
         const response = await ask(
           gate.stills,
           call,
-          `/assets/${encodeURIComponent(assetId)}/thumbnail?size=${size}`,
+          stillPath(assetId, size),
           { headers: { accept: "image/*", "accept-encoding": "identity" } },
           (answer) => answer,
         );

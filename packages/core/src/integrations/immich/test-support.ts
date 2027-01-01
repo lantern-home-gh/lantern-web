@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { LINK_HEADERS } from "../../links/signing";
 
 /** A photo, or another asset, in the fake. */
 export interface FakeAsset {
@@ -499,6 +500,8 @@ export async function serveFakeImmich(
         "accept",
         "accept-encoding",
         "range",
+        // A linked household's signature, for a test that serves its Lantern.
+        ...Object.values(LINK_HEADERS),
       ]) {
         const value = incoming.headers[name];
         if (typeof value === "string") headers.set(name, value);

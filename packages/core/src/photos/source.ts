@@ -1,9 +1,10 @@
-// source.ts: the one way to a photo's picture, here, in a bucket, or with Immich, as its row says: the ETag first, which
-// needs nothing opened, then the answer to send: whole, one range of it, or a range past its end.
+// source.ts: the one way to a photo's picture, wherever its row says it's kept, here, in a bucket, with Immich, or with a
+// linked household: the ETag first, which needs nothing opened, then the answer to send: all of it, one range, or a 416.
 
 // Whoever calls has already decided that the picture may be sent. A picture that isn't there is a NotFoundError (404),
-// and one whose server doesn't answer an UnavailableError (502), so a route never has headers for either. An Immich
-// photo is never written down here: each answer is Immich's own (docs/decisions/2164-immich-pictures-live.md).
+// and one whose server doesn't answer an UnavailableError (502), so a route never has headers for either. A photo
+// that's elsewhere is never written down here: each answer is Immich's own or the linked household's
+// (docs/decisions/2164-immich-pictures-live.md, 2168-linked-photos-live.md).
 
 import { createHash } from "node:crypto";
 import { parseMediaKey, type MediaFormat } from "@app/shared";
@@ -16,6 +17,8 @@ import type { Photo } from "../generated/prisma/client";
 import { connectedClient, type ImmichDependencies } from "../immich/connection";
 import type { ImmichClient } from "../integrations/immich/client";
 import { failure, NotImmichError } from "../integrations/immich/failure";
+import type { LiveStill } from "../integrations/immich/live";
+import { askLink, type LinkedStillDeps } from "../links/live";
 import { createLogger } from "../logger";
 import { recordServerError } from "../reports/outbox";
 
@@ -34,6 +37,7 @@ export const KEPT_PHOTO = {
   source: true,
   sourceRef: true,
   sourceChecksum: true,
+  linkId: true,
 } as const satisfies Partial<Record<keyof Photo, true>>;
 
 /** A row, as far as {@link KEPT_PHOTO} reads it. */
@@ -87,12 +91,13 @@ export interface OpenedPicture {
 /**
  * Finds a photo's picture where its row says it's kept.
  *
- * Side effects: for a synced photo whose file is gone, {@link noteLostFile}. The answer may call Immich.
+ * Side effects: for a synced photo whose file is gone, {@link noteLostFile}. The answer may call Immich, or a linked
+ * household.
  *
- * @param db - The database client, for the connection to Immich.
+ * @param db - The database client, for the connection to Immich and the links.
  * @param photo - The photo's row.
  * @param key - The media key, one the row names.
- * @param deps - What the Immich client depends on; tests replace it.
+ * @param deps - What asking another server depends on; tests replace it.
  * @returns The picture, unopened.
  * @throws NotFoundError for a malformed key or a missing file; the disk's own error for a file that can't be read,
  *   unless Immich has the photo too.
@@ -101,13 +106,10 @@ export async function openPicture(
   db: Db,
   photo: KeptPhoto,
   key: string,
-  deps: ImmichDependencies = {},
+  deps: ImmichDependencies & LinkedStillDeps = {},
 ): Promise<OpenedPicture> {
-  // NOTE: nothing marks a photo `linked` yet. A household that goes back to this version from a later one has photos
-  // that are, and their files stay for a release after they're marked, so those still show.
   switch (photo.storage) {
-    case "local":
-    case "linked": {
+    case "local": {
       // Only a sync that listed the photo keeps a checksum, so Immich had this one. A demo photo, or an upload from
       // before #653, is an `immich` row too, but its asset id is made up and no server should be asked about it.
       const synced = photo.source === "immich" && photo.sourceChecksum !== null;
@@ -126,6 +128,8 @@ export async function openPicture(
       return openFromImmich(db, photo, key, deps);
     case "bucket":
       return openFromBucket(key);
+    case "linked":
+      return openFromLink(db, photo, key, deps);
   }
 }
 
@@ -269,10 +273,7 @@ function openFromImmich(
   // From the row, since a 304 mustn't wait for Immich: another asset or another file under the key changes it. Hashed,
   // so a browser learns neither. It can't see a preview Immich made again, at a new size say: the photo is the same,
   // and a device that kept the old one goes on showing it.
-  const hash = createHash("sha256")
-    .update(JSON.stringify([key, assetId, photo.sourceChecksum]))
-    .digest("hex")
-    .slice(0, 32);
+  const hash = hashOf([key, assetId, photo.sourceChecksum]);
   // A clip has none: until Immich has made its encoding it plays the file as it was sent, and nothing in the row tells
   // the two apart. A browser would join pieces of both, or keep one it can't play for a year.
   const etag = parsed.rendition === "clip" ? null : `"immich-${hash}"`;
@@ -313,10 +314,61 @@ async function stillFrom(
   request: PictureRequest,
 ): Promise<PictureAnswer> {
   const size = rendition === "display" ? "preview" : "thumbnail";
-  const { bytes, contentType } = await client.openStill(assetId, size, request.signal);
-  return answerFrom(contentType, bytes.byteLength, request.range, (part) =>
+  return stillAnswer(await client.openStill(assetId, size, request.signal), request.range);
+}
+
+/**
+ * The answer for a still that's been read whole.
+ *
+ * @param still - The still.
+ * @param still.bytes - Its bytes.
+ * @param still.contentType - Its type.
+ * @param range - The range asked for, or null.
+ * @returns The answer.
+ */
+function stillAnswer({ bytes, contentType }: LiveStill, range: AskedRange | null): PictureAnswer {
+  return answerFrom(contentType, bytes.byteLength, range, (part) =>
     part === undefined ? bytes : bytes.subarray(part.start, part.end + 1),
   );
+}
+
+/**
+ * A still a linked household shares (LNK-2), asked for only once it's answered.
+ *
+ * @param db - The database client, for the link.
+ * @param photo - The photo's row.
+ * @param key - The media key.
+ * @param deps - What asking the other household depends on.
+ * @returns The picture.
+ * @throws NotFoundError for a malformed key, a clip, which no household shares, or a row without its link.
+ */
+function openFromLink(db: Db, photo: KeptPhoto, key: string, deps: LinkedStillDeps): OpenedPicture {
+  const parsed = parseMediaKey(key);
+  const { linkId, sourceRef } = photo;
+  if (parsed === null || parsed.rendition === "clip" || linkId === null || sourceRef === null) {
+    throw new NotFoundError("There is no such picture.");
+  }
+  const size = parsed.rendition === "display" ? "preview" : "thumbnail";
+  return {
+    // The other household gives a replaced file a new id, and so a new row and key here.
+    etag: `"linked-${hashOf([key, linkId, sourceRef])}"`,
+    answer: async ({ range, head, signal }) => {
+      const read = await askLink(db, linkId, deps);
+      // As from Immich: the type isn't known until the picture comes.
+      if (head) return { status: 200, headers: {}, body: null };
+      return stillAnswer(await read(sourceRef, size, signal), range);
+    },
+  };
+}
+
+/**
+ * A short hash of what a row says of a picture, for an ETag that tells a browser none of it.
+ *
+ * @param parts - The values.
+ * @returns The hash.
+ */
+function hashOf(parts: readonly (string | null)[]): string {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 }
 
 /**

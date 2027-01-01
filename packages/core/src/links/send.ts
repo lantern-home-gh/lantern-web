@@ -1,6 +1,7 @@
 // send.ts: a signed request to a linked household, a JSON POST or a GET, signed with this household's link key and sent
 // through the SSRF guard, since the peer's address is another household's; and what a share's push records on the link.
 
+import type { webcrypto } from "node:crypto";
 import { nowInstant, type Temporal } from "@app/shared";
 import { publishChange } from "../changes/notify";
 import type { Db, Tx } from "../db";
@@ -141,36 +142,40 @@ export async function recordPushOutcome(
 }
 
 /**
- * Sends a signed GET to a linked household, such as the fetch of a photo it shares, through `createGuardedFetch` as
+ * Sends a signed GET to a linked household, for a picture it shares, through `createGuardedFetch` as
  * {@link sendLinked} does. No redirect is followed: one would carry the signed headers to another address, where
  * they could be replayed at the peer within the five minutes a signature lasts.
  *
- * @param db - The database client.
+ * @param key - This household's link key (`linkPrivateKey`). The caller reads it, so a key or a database that can't be
+ *   read isn't taken for a peer that doesn't answer.
  * @param target - Where to: the peer's address, the path, and the link's id as the peer knows it.
  * @param target.address - The peer's address, such as `https://lantern.example.com`.
- * @param target.path - The path, such as `/api/v1/links/media/<id>`.
+ * @param target.path - The path and query, such as `/api/v1/links/media/<id>?size=thumb`. The signature covers both.
  * @param target.linkId - The link's id as the peer knows it.
- * @param deps - The secret, the fetch, and the signing clock.
+ * @param options - The fetch, the signing clock, headers that aren't signed, and the signal that ends the call.
  * @returns The peer's answer, its body unread.
  * @throws TypeError from the fetch when the peer can't be reached, its address is refused, or it redirects.
  * Network calls: one GET to the peer.
  */
 export async function fetchLinked(
-  db: Db,
+  key: webcrypto.CryptoKey,
   target: { readonly address: string; readonly path: string; readonly linkId: string },
-  deps: LinkSendDeps = {},
+  options: LinkSendDeps & {
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly signal?: AbortSignal;
+  } = {},
 ): Promise<Response> {
-  const headers = await signRequest(
-    await linkPrivateKey(db, deps),
+  const signed = await signRequest(
+    key,
     target.linkId,
     { method: "GET", path: target.path, body: new Uint8Array() },
-    signingTime(deps),
+    signingTime(options),
   );
   const send =
-    deps.fetch ?? createGuardedFetch({ allowHosts: allowedPrivateHosts(), maxRedirects: 0 });
+    options.fetch ?? createGuardedFetch({ allowHosts: allowedPrivateHosts(), maxRedirects: 0 });
   return send(`${target.address.replace(/\/+$/, "")}${target.path}`, {
     method: "GET",
-    headers,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: { ...options.headers, ...signed },
+    signal: options.signal ?? AbortSignal.timeout(TIMEOUT_MS),
   });
 }

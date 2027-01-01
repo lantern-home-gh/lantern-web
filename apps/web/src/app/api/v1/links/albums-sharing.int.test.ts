@@ -2,7 +2,7 @@
 // admin's choice, the photo list pushed by the worker, changes following, and unsharing, unchoosing, and unlinking.
 
 // As in calendars.int.test.ts, B's requests to A, and A's pushes to B, go straight to the other side's route handlers.
-// Fetching the photos themselves is the worker's (a later PR).
+// The photos themselves are asked for in media.int.test.ts.
 
 process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
@@ -183,9 +183,9 @@ describe("sharing an album with a linked household", () => {
     const [summer] = await linkedAlbums();
     expect(summer?.name).toMatch(/'s Summer$/);
     expect(summer?.linkedRemoteId).toBe(summerId);
-    expect(summer?.linkedPhotos.map((row) => [row.remoteId, row.caption, row.photoId])).toEqual([
-      [BEACH, "Beach", null],
-      [PIER, "Pier", null],
+    expect(summer?.linkedPhotos.map((row) => [row.remoteId, row.caption])).toEqual([
+      [BEACH, "Beach"],
+      [PIER, "Pier"],
     ]);
     expect(summer?.linkedPhotos[0]?.takenAt?.toISOString()).toBe("2032-07-01T10:00:00.000Z");
     expect(await sendDueAlbumShares(db, { fetch: network })).toEqual({ sent: 0, failed: 0 });
