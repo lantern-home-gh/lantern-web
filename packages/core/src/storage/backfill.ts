@@ -9,15 +9,15 @@ import { photoName } from "../files/store";
 const PAGE = 200;
 
 /**
- * Records the size of every ready, undeleted photo kept here that has none, from its two renditions on disk. Run at
- * each worker start; once a photo has a size it is never read again, so later runs find nothing to do.
+ * Records the size of every ready, undeleted photo kept here that has none, from its two renditions. Run at each worker
+ * start; once a photo has a size it is never read again, so later runs find nothing to do.
  *
  * A rendition that isn't there counts as nothing, since it takes nothing, and its photo still gets a size, so a photo
  * whose files are gone isn't read again at every start. Any other error (the data directory unreadable) stops the run
  * before anything wrong is written; the next start finishes it.
  *
  * @param db - The database.
- * @param env - The environment, for APP_DATA_DIR.
+ * @param env - The environment, for APP_DATA_DIR and APP_S3_*.
  * @returns How many photos gained a size.
  * @throws Error when a file can't be read for any reason but its absence.
  *

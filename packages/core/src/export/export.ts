@@ -393,10 +393,10 @@ export async function exportEverything(
     (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
     2,
   );
-  // Only the pictures kept here: one Immich or a linked household has is theirs to export, and its row says where it
-  // is. A short video's clip goes with its poster's stills (PHO-7).
+  // Only the pictures Lantern keeps itself, here or in its bucket: one Immich or a linked household has is theirs to
+  // export, and its row says where it is. A short video's clip goes with its poster's stills (PHO-7).
   const files = data.photos
-    .filter((photo) => photo.storage === "local")
+    .filter((photo) => photo.storage === "local" || photo.storage === "bucket")
     .flatMap((photo) =>
       [
         photo.displayKey,

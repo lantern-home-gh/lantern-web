@@ -1,5 +1,5 @@
-// source.ts: the one way to a photo's picture, wherever its row says it's kept, here or with Immich: the ETag first,
-// which needs nothing opened, then the answer to send: whole, one range of it, or a range past its end.
+// source.ts: the one way to a photo's picture, here, in a bucket, or with Immich, as its row says: the ETag first, which
+// needs nothing opened, then the answer to send: whole, one range of it, or a range past its end.
 
 // Whoever calls has already decided that the picture may be sent. A picture that isn't there is a NotFoundError (404),
 // and one whose server doesn't answer an UnavailableError (502), so a route never has headers for either. An Immich
@@ -124,7 +124,33 @@ export async function openPicture(
     }
     case "immich":
       return openFromImmich(db, photo, key, deps);
+    case "bucket":
+      return openFromBucket(key);
   }
+}
+
+/**
+ * A picture in the storage bucket, which is asked for it only once it's answered.
+ *
+ * @param key - The media key.
+ * @returns The picture. Its answer throws a NotFoundError only when neither the bucket nor the disk has it.
+ * @throws NotFoundError for a malformed key.
+ */
+function openFromBucket(key: string): OpenedPicture {
+  const parsed = parseMediaKey(key);
+  if (parsed === null) throw new NotFoundError("There is no such picture.");
+  const type = CONTENT_TYPES[parsed.format];
+  return {
+    // The key itself: its bytes never change, and asking for a version would cost a call for every 304.
+    etag: `"${key}"`,
+    answer: async ({ range, head, signal }) => {
+      // Without its size, which only the bucket knows, and a HEAD may leave out (RFC 9110, Section 9.3.2).
+      if (head) return { status: 200, headers: { "Content-Type": type }, body: null };
+      const read = await photoStore("bucket").read(photoName(key), { range, signal });
+      if (read === null) throw new NotFoundError("The picture's file is missing.");
+      return answerOf(type, read);
+    },
+  };
 }
 
 /**

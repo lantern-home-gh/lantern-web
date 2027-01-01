@@ -14,6 +14,18 @@ const UPLOAD = uploadName(`${PHOTO}.jpg`);
 // Larger than one read of a file (64 KB), so a stream takes several.
 const BYTES = Uint8Array.from({ length: 150_000 }, (_, index) => index % 251);
 
+/**
+ * Whether what was read is the large file above, or a part of it. Vitest's own `toEqual` takes most of a second for so
+ * many bytes, and a busy machine then runs out of a test's five.
+ *
+ * @param read - What was read.
+ * @param bytes - What it should be.
+ * @returns True when they're the same.
+ */
+function isSame(read: Uint8Array | null, bytes: Uint8Array = BYTES): boolean {
+  return read !== null && Buffer.compare(read, bytes) === 0;
+}
+
 /** The stores a contract runs against. */
 export interface StoreUnderTest {
   /** Makes an empty store. */
@@ -49,11 +61,11 @@ export function itKeepsFiles(stores: StoreUnderTest): void {
     const store = await empty();
     for (const name of [DISPLAY, UPLOAD]) {
       await store.write(name, BYTES);
-      expect(await store.readWhole(name)).toEqual(BYTES);
+      expect(isSame(await store.readWhole(name))).toBe(true);
       expect(await store.stat(name)).toMatchObject({ size: BYTES.length });
     }
     expect(await store.read(DISPLAY)).toMatchObject({ status: 200, size: BYTES.length });
-    expect(await bodyOf(store)).toEqual(BYTES);
+    expect(isSame(await bodyOf(store))).toBe(true);
   });
 
   it("replaces a file written again, whose version then changes", async () => {
@@ -78,7 +90,7 @@ export function itKeepsFiles(stores: StoreUnderTest): void {
       [{ last: 3 }, size - 3, size - 1],
     ] as const) {
       expect(await store.read(DISPLAY, { range })).toMatchObject({ status: 206, start, end, size });
-      expect(await bodyOf(store, { range })).toEqual(BYTES.slice(start, end + 1));
+      expect(isSame(await bodyOf(store, { range }), BYTES.slice(start, end + 1))).toBe(true);
     }
     expect((await store.read(DISPLAY, { range: { start: size, end: null } }))?.status).toBe(416);
   });
@@ -117,7 +129,7 @@ export function itKeepsFiles(stores: StoreUnderTest): void {
         await store[how](UPLOAD);
       }
       for (const gone of [DISPLAY, THUMB, UPLOAD]) expect(await store.stat(gone)).toBeNull();
-      expect(await store.readWhole(OTHERS)).toEqual(BYTES);
+      expect(isSame(await store.readWhole(OTHERS))).toBe(true);
       await store[how](OTHERS);
       expect(await store.stat(OTHERS)).toBeNull();
     },

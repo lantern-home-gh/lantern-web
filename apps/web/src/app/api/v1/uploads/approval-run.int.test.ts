@@ -2,7 +2,7 @@
 // album with its note as the caption, once.
 
 // A photo that turns out unreadable when the worker renders it goes back to the queue with its reason, and so does one
-// whose run fails some other way.
+// whose run fails some other way. An original may also be in the storage bucket, a fake one on 127.0.0.1 here.
 
 import { mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,11 +14,18 @@ import {
   runUploadApproval,
   uploadFilePath,
 } from "@app/core";
-import { waitingUploadsResponseSchema } from "@app/shared";
+import { nowInstant, waitingUploadsResponseSchema } from "@app/shared";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { bucketEnv } from "../../../../../../../packages/core/src/files/test-support";
+import {
+  serveFakeS3,
+  type FakeS3,
+} from "../../../../../../../packages/core/src/integrations/s3/test-support";
 import { call, seedHousehold, type Seed } from "../members/test-support";
 import { POST as APPROVE } from "./[id]/approve/route";
+import { POST as DECLINE } from "./[id]/decline/route";
+import { GET as FILE } from "./[id]/file/route";
 import { GET } from "./route";
 
 vi.mock("@/server/principal", () => import("../members/test-support"));
@@ -161,5 +168,84 @@ describe("carrying out an approval", () => {
       approving: false,
       errorCode: "internal",
     });
+  });
+});
+
+describe("an upload whose original is in the storage bucket", () => {
+  let fake: FakeS3;
+
+  beforeEach(async () => {
+    fake = await serveFakeS3();
+    for (const [name, value] of Object.entries(bucketEnv(fake.settings))) vi.stubEnv(name, value);
+    return () => {
+      vi.unstubAllEnvs();
+      return fake.close();
+    };
+  });
+
+  /**
+   * A relative's upload, its original moved to the bucket.
+   *
+   * @returns Its id, and its object's key.
+   */
+  async function uploadInBucket(): Promise<{ id: string; key: string }> {
+    const id = await upload(new Uint8Array(jpeg));
+    const { file } = await getDb().photoUpload.update({
+      where: { id },
+      data: { storage: "bucket" },
+    });
+    await rm(uploadFilePath(file));
+    const key = `home/uploads/${file}`;
+    const object = { bytes: new Uint8Array(jpeg), contentType: "image/jpeg" };
+    fake.objects.set(key, { ...object, lastModified: nowInstant() });
+    return { id, key };
+  }
+
+  /**
+   * Calls one of an upload's routes as the adult.
+   *
+   * @param handler - The route.
+   * @param id - The upload.
+   * @param method - The method.
+   * @returns The answer.
+   */
+  const act = (handler: typeof FILE, id: string, method: "GET" | "POST") =>
+    call(handler, method, `/api/v1/uploads/${id}`, { principal: seed.adult, params: { id } });
+
+  it("PHO-8: shows it to the adult deciding, and keeps it aside once it's approved or declined", async () => {
+    const approved = await uploadInBucket();
+    const preview = await act(FILE, approved.id, "GET");
+    expect(preview.headers.get("content-type")).toBe("image/jpeg");
+    expect(Buffer.from(await preview.arrayBuffer()).equals(jpeg)).toBe(true);
+    await getDb().photoUpload.update({
+      where: { id: approved.id },
+      data: { decidedAt: new Date() },
+    });
+    const deps = { heicThread: NO_THREAD };
+    expect(await runUploadApproval(getDb(), approved.id, deps)).toBe("approved");
+
+    const declined = await uploadInBucket();
+    expect((await act(DECLINE, declined.id, "POST")).status).toBe(204);
+    expect([...fake.objects.keys()].sort()).toEqual(
+      [approved, declined].map(({ key }) => `deleted/${key}`).sort(),
+    );
+  });
+
+  // "The photo's file is gone. Decline it" would have an adult throw away a photo that's safe in the bucket.
+  it("PHO-8: goes back to the queue during an outage, and never calls the photo gone", async () => {
+    const { id, key } = await uploadInBucket();
+    const refusal = { status: 403, code: "AccessDenied" };
+    fake.failures.push(refusal);
+    const preview = await act(FILE, id, "GET");
+    expect(preview.status).toBe(502);
+    expect(await preview.text()).not.toContain("APP_S3");
+    await getDb().photoUpload.update({ where: { id }, data: { decidedAt: new Date() } });
+    fake.failures.push(refusal);
+    await expect(runUploadApproval(getDb(), id, { heicThread: NO_THREAD })).rejects.toThrow();
+    expect((await queue()).find((one) => one.id === id)).toMatchObject({
+      approving: false,
+      errorCode: "internal",
+    });
+    expect([...fake.objects.keys()]).toEqual([key]);
   });
 });

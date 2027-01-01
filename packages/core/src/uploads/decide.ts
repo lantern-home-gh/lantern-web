@@ -11,8 +11,9 @@ import { publishChange } from "../changes/notify";
 import type { Db } from "../db";
 import { fromInstant, toInstant } from "../db/dates";
 import { NotFoundError, UnavailableError } from "../errors";
-import { discardPhotoFiles, writePhotoFiles } from "../files/photos";
+import { discardPhotoFiles, photoStore, writePhotoFiles } from "../files/photos";
 import { removeAfterCommit } from "../files/removals";
+import { uploadName, type FileBody } from "../files/store";
 import { storedImmichClient, type ImmichDependencies } from "../immich/connection";
 import { getHouseholdIntl } from "../household/household";
 import { uuidv7 } from "../ids";
@@ -71,19 +72,28 @@ export async function listUploads(db: Db, principal: Principal): Promise<Waiting
  * @param db - The database client.
  * @param principal - Adults and admins (`approvals.decide`).
  * @param id - The upload.
- * @returns Its bytes and media type.
- * @throws ForbiddenError for anyone else; NotFoundError for an upload not waiting, or whose file is gone.
+ * @param signal - The browser's request. The queue asks for many photos at once, and a page that's left stops waiting.
+ * @returns The photo and its media type.
+ * @throws ForbiddenError for anyone else; NotFoundError for an upload not waiting, or whose file is gone; the store's
+ *   own error for a file it can't get at, an UnavailableError from a bucket.
  */
 export async function openUploadFile(
   db: Db,
   principal: Principal,
   id: string,
-): Promise<{ bytes: Uint8Array; mimeType: string }> {
+  signal: AbortSignal,
+): Promise<{ body: FileBody; mimeType: string }> {
   authorize(principal, "approvals.decide");
   const upload = await db.photoUpload.findFirst({ where: { id, status: "waiting" } });
-  const bytes = upload === null ? null : await readUploadFile(upload.file);
-  if (upload === null || bytes === null) throw new NotFoundError("There is no such upload.");
-  return { bytes, mimeType: upload.mimeType };
+  const read =
+    upload === null
+      ? null
+      : await photoStore(upload.storage).read(uploadName(upload.file), { signal });
+  // There's no 416 without a range.
+  if (upload === null || read === null || read.status === 416) {
+    throw new NotFoundError("There is no such upload.");
+  }
+  return { body: read.body, mimeType: upload.mimeType };
 }
 
 /**
@@ -104,7 +114,7 @@ export async function declineUpload(
   now: Temporal.Instant = nowInstant(),
 ): Promise<void> {
   authorize(principal, "approvals.decide");
-  const file = await db.$transaction(async (tx) => {
+  const declined = await db.$transaction(async (tx) => {
     const upload = await tx.photoUpload.findFirst({
       where: { id, status: "waiting", decidedAt: null },
     });
@@ -125,9 +135,9 @@ export async function declineUpload(
       diff: {},
     });
     await publishChange(tx, ["upload"], [id]);
-    return upload.file;
+    return upload;
   });
-  await removeAfterCommit(db, "/api/v1/uploads/:id/decline", [() => removeUploadFile(file)]);
+  await removeAfterCommit(db, "/api/v1/uploads/:id/decline", [() => removeUploadFile(declined)]);
 }
 
 /** Sends an approval's job to the worker; `sendJob` outside tests. */
@@ -276,11 +286,11 @@ export async function runUploadApproval(
   };
   // Once the photo is saved elsewhere. The approval stands even if this fails.
   const removeOriginal = () =>
-    removeAfterCommit(db, APPROVE_UPLOAD_QUEUE, [() => removeUploadFile(upload.file, deps.env)]);
+    removeAfterCommit(db, APPROVE_UPLOAD_QUEUE, [() => removeUploadFile(upload, deps.env)]);
   // Any other failure (a full disk, the database, a decrypt) puts it back in the queue too, then goes on to the worker's
   // log: left approving, nothing would ever carry it out or let it be declined (#1370).
   try {
-    const bytes = await readUploadFile(upload.file, deps.env);
+    const bytes = await readUploadFile(upload, deps.env);
     if (bytes === null) return await fail("file_missing");
     const server = await db.immichServer.findUnique({
       where: { singleton: true },

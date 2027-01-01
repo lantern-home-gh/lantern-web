@@ -1,9 +1,12 @@
-// startup.int.test.ts: at startup the web process logs the generated setup token (or that APP_SETUP_TOKEN is in use)
-// while setup is incomplete, logs nothing once it is complete, and survives a database it can't reach.
+// startup.int.test.ts: what the web process does as it starts: stops over a storage bucket that's only partly set, and
+// logs the setup token while setup is incomplete.
+
+// It logs the generated token, or that APP_SETUP_TOKEN is in use, then nothing once setup is complete, and survives a
+// database it can't reach.
 
 import { createDb, getDb, type Logger } from "@app/core";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { announceSetupToken } from "./startup";
+import { announceSetupToken, checkSettings } from "./startup";
 
 const env = { APP_SECRET_KEY: "0123456789abcdef0123456789abcdef" };
 
@@ -24,6 +27,21 @@ function fakeLogger(): {
 
 afterAll(async () => {
   await getDb().$disconnect();
+});
+
+describe("checkSettings", () => {
+  it("PHO-2: stops over a bucket that's partly set, in words that name the variables alone", () => {
+    const fatal = vi.fn();
+    const exit = vi.fn();
+    const log = { fatal } as unknown as Logger;
+    checkSettings(log, {}, exit);
+    expect(exit).not.toHaveBeenCalled();
+    checkSettings(log, { APP_S3_BUCKET: "photos", APP_S3_ACCESS_KEY_ID: "an-id" }, exit);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    const words = String(fatal.mock.calls[0]?.[0]);
+    expect(words).toContain("APP_S3_ENDPOINT, APP_S3_SECRET_ACCESS_KEY");
+    expect(words).not.toContain("an-id");
+  });
 });
 
 describe("announceSetupToken", () => {

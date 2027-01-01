@@ -113,7 +113,7 @@ describe("resetToDemo", { timeout: 30_000 }, () => {
       [...plan.recipes.map((recipe) => recipe.photoId), ...library.map((photo) => photo.id)].sort(),
     );
     expect(await db.photo.count({ where: { storage: { not: "local" } } })).toBe(0);
-    expect(await readUploadFile(upload)).toBeNull();
+    expect(await readUploadFile({ file: upload, storage: "local" })).toBeNull();
     expect(await readImportFile(importFile)).toBeNull();
   });
 });

@@ -279,6 +279,37 @@ describe("the worker process", () => {
     expect(log.filter((line) => (line.level ?? 0) >= 50)).toEqual([]);
   }, 60_000);
 
+  it("PHO-2: doesn't start over a storage bucket that's partly set, and says which variables", async () => {
+    const { child, log } = startBundle({ APP_S3_BUCKET: "photos" });
+    const exited = new Promise<number | null>((resolve) => {
+      child.on("exit", resolve);
+    });
+    expect(await exited).toBe(1);
+    expect(log.map(({ level, msg }) => [level, msg])).toEqual([
+      [60, expect.stringContaining("APP_S3_ENDPOINT, APP_S3_ACCESS_KEY_ID")],
+    ]);
+  }, 30_000);
+
+  it("PHO-2: starts while the storage bucket is down, and logs that it is", async () => {
+    const { child, waitFor } = startBundle({
+      APP_S3_ENDPOINT: "http://127.0.0.1:1",
+      APP_S3_BUCKET: "photos",
+      APP_S3_ACCESS_KEY_ID: "id",
+      APP_S3_SECRET_ACCESS_KEY: "secret",
+    });
+    const exited = new Promise<number | null>((resolve) => {
+      child.on("exit", resolve);
+    });
+    await Promise.all([
+      waitFor("Worker started"),
+      waitFor(
+        "The storage bucket failed its check, so uploaded photos may not show (docs/integrations/s3.md)",
+      ),
+    ]);
+    child.kill("SIGTERM");
+    expect(await exited).toBe(0);
+  }, 60_000);
+
   // Issue #651: pg-boss keeps a failed job's error in its row and logs nothing, so the worker's log has to say.
   it("logs a job that fails, with its queue and error", async () => {
     const { child, log, waitFor } = startBundle();

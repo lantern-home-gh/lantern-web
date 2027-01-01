@@ -25,7 +25,7 @@ export {
   type DomainErrorKind,
 } from "./errors";
 export { ANONYMOUS, describePrincipal, type Principal } from "./principal";
-export { getAppEnv, getDbPoolSize, isKioskMode, type AppEnv } from "./env";
+export { getAppEnv, getDbPoolSize, getS3Settings, isKioskMode, type AppEnv } from "./env";
 export { assertPlanAllows, getPlan, planAllows, upgradeUrl, type PlanFeature } from "./plan";
 export { feedbackUrl, importReportsUrl } from "./feedback";
 export {
@@ -146,6 +146,7 @@ export * from "./budget";
 export * from "./recap";
 export * from "./reminders";
 export * from "./purge";
+export { checkBucket } from "./files/bucket-check";
 export {
   photoDirectory,
   removePhotoFiles,

@@ -1,7 +1,34 @@
-// startup.ts: what the web process does once when it starts (instrumentation.ts): make sure a setup token exists while
-// setup is incomplete, and say where it is.
+// startup.ts: what the web process does once when it starts (instrumentation.ts): stop over a storage bucket that's only
+// partly set, and make sure a setup token exists while setup is incomplete, and say where it is.
 
-import { ensureSetupToken, getDb, type Logger, type SetupEnv } from "@app/core";
+import { ensureSetupToken, getDb, getS3Settings, type Logger, type SetupEnv } from "@app/core";
+
+/**
+ * Stops the server when the storage bucket's settings can't be right. Running on, it would answer for photos it doesn't
+ * know how to reach.
+ *
+ * NOTE: it ends the process itself. Next.js only logs an error thrown from `register`, goes on listening, and then fails
+ * every request with it.
+ *
+ * @param log - The logger.
+ * @param env - The environment, for APP_S3_*.
+ * @param exit - Ends the process; a test's own doesn't.
+ * Side effects: a line in the log in the settings' own words, which name variables and never a value; then it exits.
+ */
+export function checkSettings(
+  log: Logger,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  exit: (code: number) => void = (code) => {
+    process.exit(code);
+  },
+): void {
+  try {
+    getS3Settings(env);
+  } catch (error) {
+    log.fatal(error instanceof Error ? error.message : String(error));
+    exit(1);
+  }
+}
 
 /**
  * Logs the setup token, or that `APP_SETUP_TOKEN` is in use, while no household exists. Nothing is logged once

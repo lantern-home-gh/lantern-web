@@ -1,16 +1,19 @@
 // main.ts: entry point of the worker process.
 
 // Loads the demo household into an empty non-production database, gives a household from before products its products
-// once, records the sizes of photos stored without one, makes the key pair for notifications, starts the job runner and
-// the inbox watcher, and stops them cleanly on SIGTERM or SIGINT, even when the signal arrives while still starting.
+// once, records the sizes of photos stored without one, makes the key pair for notifications, checks the storage bucket,
+// starts the job runner and the inbox watcher, and stops them cleanly on SIGTERM or SIGINT, even when the signal arrives
+// while still starting.
 
 import {
   backfillPhotoSizes,
   backfillProducts,
+  checkBucket,
   repairStrayCups,
   createLogger,
   ensurePushKeys,
   getDb,
+  getS3Settings,
   seedDemoIfEmpty,
 } from "@app/core";
 import { startInboxWatcher, type RunningInboxWatcher } from "./inbox-watcher";
@@ -40,8 +43,26 @@ async function stop(worker: Worker, watcher?: RunningInboxWatcher): Promise<void
   }
 }
 
+/**
+ * What's wrong with the storage bucket's settings. Moving or removing photos by half of them could only go wrong.
+ *
+ * @returns It in the settings' own words, or null when they're whole or none is set.
+ */
+function bucketProblem(): string | null {
+  try {
+    getS3Settings();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+const problem = bucketProblem();
 if (connectionString === undefined || connectionString === "") {
   logger.fatal("DATABASE_URL is not set; see .env.example.");
+  process.exitCode = 1;
+} else if (problem !== null) {
+  logger.fatal(problem);
   process.exitCode = 1;
 } else {
   // Docker sends SIGTERM to stop a container; SIGINT is Ctrl+C. The handlers go in before the worker starts: a signal
@@ -68,6 +89,8 @@ if (connectionString === undefined || connectionString === "") {
     });
   }
   logger.info("Starting");
+  // PHO-2: not waited for, since a silent bucket takes seconds to give up on, and jobs run without it.
+  void checkBucket(getDb, "start-worker", logger);
   // OPS-6: outside production, an empty database gets the demo household (SET-3), and this log gets its admin's
   // password once. A seed that fails leaves the database as it was (one transaction) and must not keep jobs from
   // running, so it is logged and the worker starts anyway.

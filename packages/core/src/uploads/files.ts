@@ -1,9 +1,14 @@
-// files.ts: the files relatives upload, kept under `$APP_DATA_DIR/uploads/` until an adult approves or declines them:
-// their names, written whole, read back, and removed.
+// files.ts: the files relatives upload, kept under `$APP_DATA_DIR/uploads/`, or in the storage bucket, until an adult
+// approves or declines them: their names, written whole, read back, and removed.
 
 import { diskPath, diskStore } from "../files/disk-store";
+import { photoStore } from "../files/photos";
 import { uploadName } from "../files/store";
+import type { PhotoUpload } from "../generated/prisma/client";
 import type { PhotoType } from "../images/sniff";
+
+/** An upload's row, as far as it says where its file is. */
+export type KeptUpload = Pick<PhotoUpload, "file" | "storage">;
 
 /** The extension and media type of each kind of photo. */
 const KINDS: Readonly<
@@ -45,7 +50,7 @@ export function uploadFilePath(
 }
 
 /**
- * Stores an upload's file, whole or not at all.
+ * Stores an upload's file on this server's disk, where every new one starts, whole or not at all.
  *
  * Side effects: creates `uploads/` and writes the file, readable by the app's user only.
  *
@@ -62,33 +67,33 @@ export async function writeUploadFile(
 }
 
 /**
- * Reads an upload's file.
+ * Reads an upload's file into memory.
  *
- * @param name - The stored name.
+ * @param upload - Its row.
  * @param env - The environment.
  * @returns The file, or null when it is gone.
- * @throws The disk's error for a file that can't be read, which doesn't mean it's gone.
+ * @throws The store's error for a file it can't get at, which doesn't mean it's gone.
  */
 export async function readUploadFile(
-  name: string,
+  upload: KeptUpload,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<Uint8Array | null> {
-  return diskStore(env).readWhole(uploadName(name));
+  return photoStore(upload.storage, env).readWhole(uploadName(upload.file));
 }
 
 /**
  * Removes an upload's file once it's decided.
  *
- * Side effects: deletes the file, if there is one.
+ * Side effects: deletes the file, if there is one. The bucket keeps it aside a while.
  *
- * @param name - The stored name.
+ * @param upload - Its row.
  * @param env - The environment.
  */
 export async function removeUploadFile(
-  name: string,
+  upload: KeptUpload,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<void> {
-  await diskStore(env).remove(uploadName(name));
+  await photoStore(upload.storage, env).remove(uploadName(upload.file));
 }
 
 /**

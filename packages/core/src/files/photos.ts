@@ -4,6 +4,7 @@
 import path from "node:path";
 import { parseMediaKey } from "@app/shared";
 import type { PhotoStorage } from "../generated/prisma/client";
+import { diskOrBucket, getBucket, UNSET_BUCKET } from "./bucket-store";
 import { diskPath, diskStore } from "./disk-store";
 import { photoFolder, photoName, type FileStore } from "./store";
 
@@ -14,11 +15,14 @@ export interface PhotoFile {
 }
 
 /**
- * The store that has a photo's files, from its row. A photo Immich or a linked household has may still have files from
- * before it was marked so, and those are on the disk.
+ * The store that has the files of a photo, or of a relative's upload, from its row. A photo Immich or a linked household
+ * has may still have files from before it was marked so, and those are on the disk.
+ *
+ * A row is no proof of where its file is. One on the disk can be in the bucket since an older database was restored, and
+ * one in the bucket can be on the disk since someone put it back. So both are looked in for either.
  *
  * @param storage - The row's `storage`. Read it before the row is deleted: nothing else says where the files are.
- * @param env - The environment.
+ * @param env - The environment, for APP_DATA_DIR and APP_S3_*.
  * @returns The store.
  */
 export function photoStore(
@@ -26,7 +30,12 @@ export function photoStore(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): FileStore {
   switch (storage) {
-    case "local":
+    case "local": {
+      const bucket = getBucket(env);
+      return bucket === null ? diskStore(env) : diskOrBucket(diskStore(env), bucket.store);
+    }
+    case "bucket":
+      return diskOrBucket(diskStore(env), getBucket(env)?.store ?? UNSET_BUCKET);
     case "immich":
     case "linked":
       return diskStore(env);

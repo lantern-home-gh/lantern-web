@@ -1,5 +1,5 @@
-// store.ts: what a place that keeps photo files can do: write, read, and remove them by name. The disk is the only one so
-// far (disk-store.ts). Callers go through this, so none of them knows where a file is.
+// store.ts: what a place that keeps photo files can do: write, read, and remove them by name. There are two, the
+// disk (disk-store.ts) and a bucket (bucket-store.ts). Callers go through this, so none of them knows where a file is.
 
 // Every store must tell a file that isn't there from one it can't get at. Callers act on "not there": they answer 404,
 // leave a file out of an export, or refuse a picture. So that is null, only ever on the store's definite word, and

@@ -138,7 +138,7 @@ export async function updatePhoto(
     await publishChange(tx, ["photo", "album"], [id]);
     return photo;
   });
-  // A failure leaves the files to the nightly purge, which removes every hidden photo's.
+  // A failure leaves the files to the nightly purge, which removes every hidden photo's. TODO(#2173): in a bucket too.
   await removeAfterCommit(db, "/api/v1/photos/:id", [
     () => photoStore(updated.storage, env).remove(photoFolder(id)),
   ]);

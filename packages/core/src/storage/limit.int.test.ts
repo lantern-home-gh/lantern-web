@@ -125,7 +125,7 @@ describe("uploadedBytes", () => {
     await db.photo.createMany({
       data: [
         row({ source: "picture", uploaded: true, bytes: 1 }),
-        row({ source: "recipe", uploaded: true, bytes: 20 }),
+        row({ source: "recipe", uploaded: true, bytes: 20, storage: "bucket" }),
         row({ source: "upload", uploaded: true, bytes: 300 }),
         // An uploaded photo whose files are gone takes nothing.
         row({ source: "upload", uploaded: true, hidden: true }),
@@ -146,7 +146,8 @@ describe("uploadedBytes", () => {
     });
     await db.photoUpload.createMany({
       data: [
-        upload("waiting", 4000),
+        // In the storage bucket, where it takes the same room.
+        upload("waiting", 4000, { storage: "bucket" }),
         // Approved, and its file still here until the worker takes it.
         upload("waiting", 50_000, { decidedAt: new Date() }),
         upload("declined", 100_000),

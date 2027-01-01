@@ -1,8 +1,8 @@
-// storage-migration.int.test.ts: the photo_storage migration run over every kind of photo an install can have, and what
-// its CHECKs then allow as rows move from files here to Immich or a linked household.
+// storage-migration.int.test.ts: the photo_storage and bucket_storage migrations run over every kind of photo an install
+// can have, and what their CHECKs then allow as rows move from files here to Immich, a linked household, or a bucket.
 
 // The migrated database has the columns already, so the test takes them away, stores the photos as they were before, and
-// runs the whole migration. A CHECK that refused one old row would stop an upgrade with the household's Lantern down.
+// runs the whole of both. A CHECK that refused one old row would stop an upgrade with the household's Lantern down.
 
 import { readFileSync } from "node:fs";
 import { mediaKey } from "@app/shared";
@@ -10,9 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getDb } from "../db";
 import { uuidv7 } from "../ids";
 
-const MIGRATION = new URL(
-  "../../prisma/migrations/20270101035938_photo_storage/migration.sql",
-  import.meta.url,
+const MIGRATIONS = ["20270101035938_photo_storage", "20270101075104_bucket_storage"].map(
+  (name) => new URL(`../../prisma/migrations/${name}/migration.sql`, import.meta.url),
 );
 
 const db = getDb();
@@ -70,6 +69,7 @@ const OLD = {
 } as const satisfies Record<string, Old>;
 
 const ids = new Map<string, string>();
+const WAITING = uuidv7();
 
 /**
  * One of the photos above.
@@ -81,7 +81,12 @@ const the = (name: keyof typeof OLD) => ({ id: ids.get(name) ?? "" });
 
 beforeAll(async () => {
   await db.$executeRaw`ALTER TABLE "photo" DROP COLUMN "storage", DROP COLUMN "link_id"`;
+  await db.$executeRaw`ALTER TABLE "photo_upload" DROP COLUMN "storage"`;
   await db.$executeRaw`DROP TYPE "photo_storage"`;
+  const grandma = await db.uploadLink.create({ data: { name: "Grandma", tokenHash: "hash" } });
+  await db.$executeRaw`
+    INSERT INTO "photo_upload" ("id", "link_id", "file", "mime_type", "bytes")
+    VALUES (${WAITING}::uuid, ${grandma.id}::uuid, ${`${WAITING}.jpg`}, 'image/jpeg', 4)`;
   for (const [name, old] of Object.entries<Old>(OLD)) {
     const id = uuidv7();
     ids.set(name, id);
@@ -94,8 +99,10 @@ beforeAll(async () => {
         ${old.deleted_at ?? null}, ${old.kind ?? "image"}::photo_kind)`;
   }
   // One statement at a time, since the client prepares each; no comment or text in it holds a semicolon.
-  for (const statement of readFileSync(MIGRATION, "utf8").split(";\n")) {
-    if (/^[A-Z]/m.test(statement)) await db.$executeRawUnsafe(statement);
+  for (const migration of MIGRATIONS) {
+    for (const statement of readFileSync(migration, "utf8").split(";\n")) {
+      if (/^[A-Z]/m.test(statement)) await db.$executeRawUnsafe(statement);
+    }
   }
   await db.link.create({
     data: {
@@ -112,12 +119,24 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
-describe("the photo_storage migration", () => {
+describe("the migrations of photo.storage", () => {
   it("PHO-2: keeps every photo stored before it as a file here", async () => {
     const rows = await db.photo.findMany({ select: { storage: true, linkId: true } });
     expect(rows).toHaveLength(Object.keys(OLD).length);
     expect(new Set(rows.map((row) => row.storage))).toEqual(new Set(["local"]));
     expect(rows.every((row) => row.linkId === null)).toBe(true);
+  });
+
+  it("PHO-2: takes a photo or a waiting original in the bucket, and an original nowhere else", async () => {
+    await db.photo.update({ where: the("a relative's photo"), data: { storage: "bucket" } });
+    const where = { id: WAITING };
+    expect((await db.photoUpload.findUniqueOrThrow({ where })).storage).toBe("local");
+    await db.photoUpload.update({ where, data: { storage: "bucket" } });
+    for (const storage of ["immich", "linked"] as const) {
+      await expect(db.photoUpload.update({ where, data: { storage } })).rejects.toThrow(
+        "photo_upload_storage_check",
+      );
+    }
   });
 
   it("PHO-2: takes an Immich picture only with its asset id, whatever its state", async () => {

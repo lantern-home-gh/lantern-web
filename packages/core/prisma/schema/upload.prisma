@@ -19,14 +19,17 @@ model UploadLink {
   @@map("upload_link")
 }
 
-/// A photo sent through an upload link (PHO-8): its file kept under `$APP_DATA_DIR/uploads/` until an adult approves or
-/// declines it, its type and size as judged from its bytes, and the relative's note, which becomes its caption.
+/// A photo sent through an upload link (PHO-8): its file kept under `$APP_DATA_DIR/uploads/`, or in the storage bucket,
+/// until an adult approves or declines it, its type and size as judged from its bytes, and the relative's note, which
+/// becomes its caption.
 model PhotoUpload {
   id          String            @id @default(uuid(7)) @db.Uuid
   linkId      String            @map("link_id") @db.Uuid
   link        UploadLink        @relation(fields: [linkId], references: [id], onDelete: Cascade)
   /// The file's name under `uploads/`, its id and the extension its bytes say.
   file        String            @db.VarChar(80)
+  /// Where the file is. CHECKed: `local` or `bucket`, since nobody else has a photo that's still waiting.
+  storage     PhotoStorage      @default(local)
   mimeType    String            @map("mime_type") @db.VarChar(40)
   bytes       Int
   note        String?           @db.VarChar(500)

@@ -50,7 +50,7 @@ beforeAll(async () => {
       status?: "failed";
       deleted?: boolean;
       hidden?: boolean;
-      storage?: "immich";
+      storage?: "immich" | "bucket";
     } = {},
   ) => {
     n += 1;
@@ -79,6 +79,8 @@ beforeAll(async () => {
   await photo("immich", 7000, { hidden: true });
   // One Immich keeps takes nothing here, whatever size its row still has from when its file was here.
   await photo("immich", 5000, { storage: "immich" });
+  // Nor does one in the storage bucket, which counts toward the limit on uploads alone (limit.int.test.ts).
+  await photo("recipe", 6000, { storage: "bucket" });
   await photo("recipe", 300);
   // A recipe photo stored before sizes were recorded counts, with nothing for its size until the worker's next start
   // reads its files (backfill.ts).

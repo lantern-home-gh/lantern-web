@@ -1,5 +1,5 @@
 // photo.prisma: photos, recipe photos among them: one row per picture, with where its renditions are kept: on disk
-// under $APP_DATA_DIR/photos, keyed by the row's id, or with Immich or a linked household.
+// under $APP_DATA_DIR/photos, keyed by the row's id, in a storage bucket, or with Immich or a linked household.
 
 // See docs/decisions/239-recipe-photos.md.
 
@@ -36,6 +36,8 @@ enum PhotoStorage {
   immich
   /// A linked household has it, under its own id for the photo in `source_ref`.
   linked
+  /// The storage bucket (APP_S3_*) has the files, under the same names as on disk.
+  bucket
 
   @@map("photo_storage")
 }
