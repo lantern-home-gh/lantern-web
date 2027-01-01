@@ -4,8 +4,8 @@
 // See docs/decisions/239-recipe-photos.md.
 
 /// Where a photo came from: the household's Immich server, the only source of the library (PHO-1), a recipe page, or
-/// a picture copied from the library (a member's avatar, a routine step's picture). Recipe photos, pictures, and link
-/// previews' pictures never appear in the library, albums, or screensaver.
+/// a picture (a member's avatar, a routine step's, a reward's), made from a library photo or uploaded. Recipe photos,
+/// pictures, and link previews' pictures never appear in the library, albums, or screensaver.
 enum PhotoSource {
   immich
   recipe
@@ -67,8 +67,8 @@ model Photo {
   displaySize        Int?        @map("display_size")
   status             PhotoStatus @default(ready)
   /// Why rendering failed: `unsupported`, `too_large`, or `corrupt`; also `unavailable`, an original Immich couldn't
-  /// send, tried again at each sync, and `waiting`, a photo back in a chosen album or replaced in Immich, not yet
-  /// downloaded (#1359).
+  /// send, tried again at each sync, or a picture Immich no longer has; and `waiting`, a photo back in a chosen album
+  /// or replaced in Immich, not yet downloaded (#1359).
   error              String?     @db.VarChar(40)
   /// The renditions' size on disk together, for storage usage; null for a photo that failed to render, and for recipe
   /// and demo photos stored before #605 until the worker's next start reads their files (`backfillPhotoSizes`).

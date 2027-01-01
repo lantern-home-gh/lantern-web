@@ -53,7 +53,7 @@ export function MemberEditor({ member, members, today }: MemberEditorProps) {
   const [errors, setErrors] = useState<MemberFormErrors>({});
   const [failure, setFailure] = useState<Failure | null>(null);
   // A photo avatar (PHO-1): uploaded, or chosen from the library where the plan has photos, once the member exists;
-  // the server keeps its own copy, set with Save.
+  // the server makes a picture of it, set with Save.
   const photosOffered = usePlanOffers("photos");
   const [picture, setPicture] = useState<PictureValue>({
     id: member?.avatarPhotoId ?? null,

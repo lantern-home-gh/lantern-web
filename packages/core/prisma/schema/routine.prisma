@@ -34,7 +34,7 @@ model RoutineStep {
   routine   Routine @relation(fields: [routineId], references: [id], onDelete: Cascade)
   title     String
   emoji     String?
-  // A picture copied from the library (PHO-1), shown in step mode; SetNull, though a picture goes only once nothing
+  // Its picture (PHO-1), shown in step mode; SetNull, though a picture goes only once nothing
   // uses it.
   photoId   String? @map("photo_id") @db.Uuid
   photo     Photo?  @relation(fields: [photoId], references: [id], onDelete: SetNull)

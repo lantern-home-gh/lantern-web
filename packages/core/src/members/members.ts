@@ -4,7 +4,6 @@
 import {
   type Buddy,
   buddySchema,
-  mediaUrl,
   type Member,
   type MemberLoginRequest,
   type MemberUpdate,
@@ -30,6 +29,7 @@ import { Prisma } from "../generated/prisma/client";
 import type { InputJsonObject } from "../generated/prisma/internal/prismaNamespace";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
+import { PICTURE, pictureUrl } from "../photos/picture-url";
 import { pictureFor } from "../photos/pictures";
 import { hashPin } from "./pin";
 
@@ -40,7 +40,7 @@ const RETRY = "Someone else changed the members just now; try again.";
 export const memberInclude = {
   user: { select: { email: true } },
   pin: { select: { memberId: true } },
-  avatarPhoto: { select: { thumbKey: true } },
+  avatarPhoto: { select: PICTURE },
 } as const satisfies Prisma.MemberInclude;
 
 /** A member row with its login and PIN presence. */
@@ -171,7 +171,7 @@ export async function setOwnBuddy(
 
 /**
  * Sets the signed-in member's own photo avatar (PHO-1): a picture they uploaded (`uploadPicture`), or a library photo,
- * which is copied first as Lantern's own (`pictureFor`); null takes it off, so their buddy or initial shows again. Every
+ * which becomes a picture first (`pictureFor`); null takes it off, so their buddy or initial shows again. Every
  * member may choose their own, as with a buddy, and admins set anyone's through {@link updateMember}. Not audited, as a
  * member's own appearance isn't an admin action.
  *
@@ -181,7 +181,7 @@ export async function setOwnBuddy(
  * @returns The member afterwards.
  * @throws ForbiddenError for a display or a login without a member; NotFoundError if the member is gone;
  *   ValidationFailedError (`unknown_photo`) for anything else, as `pictureFor` refuses it.
- * Side effects: may copy a library photo's files and row; writes `member` and publishes a `member` notice.
+ * Side effects: may make a picture of a library photo; writes `member` and publishes a `member` notice.
  */
 export async function setOwnAvatar(
   db: Db,
@@ -192,7 +192,7 @@ export async function setOwnAvatar(
     throw new ForbiddenError("Only a signed-in member chooses their own picture.");
   }
   const { memberId } = principal;
-  // Copied before the write, as updateMember does: files can't roll back, and an unused copy is purged.
+  // Made before the write, as updateMember does: files can't roll back, and an unused picture is purged.
   const avatarPhotoId = photoId === null ? null : await pictureFor(db, photoId);
   return db.$transaction(async (tx) => {
     const found = await tx.member.findUnique({ where: { id: memberId }, select: { id: true } });
@@ -210,7 +210,7 @@ export async function setOwnAvatar(
 /**
  * Changes a member's fields. A role change away from adult or admin removes their PIN (only those roles have one,
  * DSP-4); deactivating signs their login out everywhere; reactivating is `active: true`. A photo avatar chosen from the
- * library is copied first as Lantern's own picture (`pictureFor`, PHO-1).
+ * library becomes a picture first (`pictureFor`, PHO-1).
  *
  * @param db - The database client.
  * @param principal - Who is asking; admins only.
@@ -221,7 +221,7 @@ export async function setOwnAvatar(
  *   reactivating someone, even with an admin's PIN; NotFoundError for an unknown id; ConflictError
  *   (`last_admin`) when the change would leave no active admin with a login, or (`retry`) when a concurrent change
  *   got in first; ValidationFailedError (`unknown_photo`) for an avatar that isn't a ready library photo or a picture.
- * Side effects: may copy a picture's files and row; writes `member`, may delete `member_pin` and `session` rows, takes
+ * Side effects: may make a picture of a library photo; writes `member`, may delete `member_pin` and `session` rows, takes
  * a deactivated member off every chore (`leaveChores`, a `chore` notice), and writes `audit_log` (`member.update`,
  * `member.deactivate`, or `member.reactivate`, with the changed fields).
  */
@@ -232,7 +232,7 @@ export async function updateMember(
   input: MemberUpdate,
 ): Promise<Member> {
   authorize(principal, "settings.manage");
-  // A photo avatar is Lantern's own copy, made before the write: files can't roll back, and an unused copy is purged.
+  // A photo avatar's picture is made before the write: files can't roll back, and an unused picture is purged.
   const avatarPhotoId =
     input.avatarPhotoId === undefined || input.avatarPhotoId === null
       ? input.avatarPhotoId
@@ -499,7 +499,7 @@ export function toMember(row: MemberRow): Member {
     avatarPhotoId: row.avatarPhotoId,
     // A buddy this version doesn't draw any more reads as none.
     buddyId: buddySchema.nullable().catch(null).parse(row.buddyId),
-    avatarUrl: row.avatarPhoto === null ? null : mediaUrl(row.avatarPhoto.thumbKey),
+    avatarUrl: pictureUrl(row.avatarPhoto),
   };
 }
 

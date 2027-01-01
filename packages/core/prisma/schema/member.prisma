@@ -11,7 +11,7 @@ model Member {
   /// An original buddy avatar from Lantern's built-in set (BUDDIES in @app/shared), shown after a photo and before the
   /// emoji or initial (THM-3); null for none.
   buddyId     String?     @map("buddy_id") @db.VarChar(20)
-  // A photo avatar: a picture copied from the library (PHO-1), shown before the emoji or initial; SetNull, though a
+  // A photo avatar: a picture (PHO-1), shown before the emoji or initial; SetNull, though a
   // picture goes only once nothing uses it.
   avatarPhotoId String?   @map("avatar_photo_id") @db.Uuid
   avatarPhoto   Photo?    @relation("MemberAvatar", fields: [avatarPhotoId], references: [id], onDelete: SetNull)

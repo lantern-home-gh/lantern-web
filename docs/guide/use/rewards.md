@@ -115,6 +115,7 @@ A household that doesn't want stars can turn them off. Chores, routines, and hab
 - **"None of those are left."** A limited reward has run out. An adult can raise **How many are left** in the reward.
 - **"Someone has already answered that request."** Another adult approved or denied it first.
 - **A reward doesn't show in someone's column.** It's for other people, or its **Available** is off.
+- **A reward's picture is gone.** Someone deleted the photo in Immich, or Immich was disconnected. It comes back if the photo does. Otherwise, choose the pencil on the reward's card and pick another.
 - **There's no Rewards button.** Points and rewards are turned off for the household. Turn them on in **Settings → Household**.
 
 **Next:** [Grocery and other lists](lists.md).

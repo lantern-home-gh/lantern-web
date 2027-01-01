@@ -1,5 +1,5 @@
-// pictures.ts: Lantern's own pictures (avatars, routine steps' pictures, rewards' photos): copies of library photos,
-// which stay when the photo leaves the library and never show in it, and avatars members upload, kept the same way.
+// pictures.ts: the pictures of avatars, routine steps, and rewards: made from library photos, which they outlive there
+// and never show among, and avatars members upload, kept the same way.
 
 import { readFile } from "node:fs/promises";
 import {
@@ -17,6 +17,7 @@ import { ConflictError, ForbiddenError, ValidationFailedError } from "../errors"
 import { removePhotoFiles, resolvePhotoPath, writePhotoFiles } from "../files/photos";
 import { uuidv7 } from "../ids";
 import type { makeRenditions } from "../images/process";
+import { lockConnection } from "../immich/leave";
 import { BodyTooLargeError, readCappedBytes } from "../net/read-body";
 import type { Principal } from "../principal";
 import { refuseIfFull } from "../storage/limit";
@@ -36,22 +37,24 @@ export const pictureLimiter = new AttemptLimiter(20, 3600);
 const PICTURE_DISPLAY_SIZE = 1024;
 
 /**
- * The picture a write names, as Lantern's own copy (PHO-1, Section 5): a library photo is copied, its renditions into a
- * new `picture` photo, so the copy outlives the photo leaving its albums and never shows in the library, the albums,
- * or the screensaver; a picture already copied is used as it is, so a write keeping its picture copies nothing. The
- * copy is made before the caller's own write, files first and then its row, as a recipe's photo is stored: a write
- * that then fails leaves a copy nothing uses, which the purge removes after a day. A copy isn't an upload, even of a
- * relative's photo, so it doesn't count toward the storage limit, which never stops the write. The caller authorizes
- * first.
+ * The picture a write names (PHO-1, Section 5), a `picture` photo of its own, so it outlives the photo leaving its
+ * albums and never shows in the library, the albums, or the screensaver. A photo Immich has is named by its asset id,
+ * and the picture shows for as long as Immich has it; one stored here has its renditions copied. A picture already made
+ * is used as it is, so a write keeping its picture makes nothing.
  *
- * Side effects: for a library photo, writes `photos/<new id>/` and inserts the `picture` row.
+ * The picture is made before the caller's own write, files first and then its row, as a recipe's photo is stored: a
+ * write that then fails leaves a picture nothing uses, which the purge removes after a day. It isn't an upload, even
+ * of a relative's photo, so it doesn't count toward the storage limit, which never stops the write. The caller
+ * authorizes first.
+ *
+ * Side effects: for a library photo, inserts the `picture` row, and writes `photos/<new id>/` for one stored here.
  *
  * @param db - The database client.
- * @param photoId - A ready library photo, or a picture already copied.
+ * @param photoId - A ready library photo, or a picture.
  * @param env - The environment, for the photo directory.
  * @returns The picture's id.
  * @throws ValidationFailedError `unknown_photo` for anything else: missing, deleted, hidden, not ready, or a recipe's
- *   photo, or one whose files are gone.
+ *   photo, one whose files are gone, or one Immich has once it's disconnected.
  */
 export async function pictureFor(
   db: Db,
@@ -62,14 +65,41 @@ export async function pictureFor(
     where: {
       id: photoId,
       deletedAt: null,
-      status: "ready",
       hidden: false,
-      source: { in: [...LIBRARY_SOURCES, "picture"] },
+      OR: [
+        { source: { in: [...LIBRARY_SOURCES] }, status: "ready" },
+        // Ready or not: a routine is saved with every step's picture, and one Immich doesn't have now mustn't stop it.
+        { source: "picture" },
+      ],
     },
   });
   if (photo === null) throw unknownPhoto();
   if (photo.source === "picture") return photo.id;
   const id = uuidv7();
+  if (photo.storage === "immich") {
+    const { storage, sourceRef, sourceChecksum, width, height } = photo;
+    await db.$transaction(async (tx) => {
+      // Disconnected since the photo was read: that marked every picture Immich has, and nothing would mark this one.
+      if ((await lockConnection(tx, "share")) === null) throw unknownPhoto();
+      await tx.photo.create({
+        data: {
+          id,
+          source: "picture",
+          storage,
+          sourceRef,
+          // For the picture's ETag.
+          sourceChecksum,
+          // The address's form, as for any photo. What Immich sends is typed by its own bytes.
+          displayKey: mediaKey(id, "display", "webp"),
+          thumbKey: mediaKey(id, "thumb", "webp"),
+          width,
+          height,
+          sortedAt: fromInstant(nowInstant()),
+        },
+      });
+    });
+    return id;
+  }
   const copy = async (key: string) => {
     const parsed = parseMediaKey(key);
     if (parsed === null) throw new Error(`A photo's key isn't a media key: ${key}`);

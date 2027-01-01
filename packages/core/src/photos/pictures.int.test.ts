@@ -1,11 +1,12 @@
-// pictures.int.test.ts: pictures chosen from the library as Lantern's own copies, against a real database and data
-// directory.
+// pictures.int.test.ts: pictures chosen from the library, against a real database and data directory.
 
-// A member's avatar, a routine step's picture, and a reward's are copied, kept after the photo leaves the library,
-// never in the library or an album, purged once nothing uses them, and refused to those who can't make the write. An
-// avatar a member uploads is a picture too: set as it is, never in the library, and purged when nobody sets it.
+// A member's avatar, a routine step's picture, and a reward's are copied from a photo stored here, or name one Immich
+// has, and are kept after the photo leaves the library, never in the library or an album, purged once nothing uses
+// them, and refused to those who can't make the write. An avatar a member uploads is a picture too: set as it is, never
+// in the library, and purged when nobody sets it. What becomes of Immich's own is in immich/pictures.int.test.ts.
 
 import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import { mediaKey, nowInstant } from "@app/shared";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,6 +15,7 @@ import { AttemptLimiter } from "../devices/elevation";
 import { ForbiddenError } from "../errors";
 import { removePhotoFiles, resolvePhotoPath, writePhotoFiles } from "../files/photos";
 import { uuidv7 } from "../ids";
+import { lockConnection } from "../immich/leave";
 import { setOwnAvatar, updateMember } from "../members/members";
 import type { Principal } from "../principal";
 import { purgeDeleted } from "../purge/purge";
@@ -61,6 +63,41 @@ async function libraryPhoto(): Promise<string> {
   return id;
 }
 
+/**
+ * A ready library photo Immich has, with nothing stored here.
+ *
+ * Side effects: connects Immich if it isn't, in the database alone; nothing here asks it for anything.
+ *
+ * @returns Its id.
+ */
+async function immichPhoto(): Promise<string> {
+  await db.immichServer.upsert({
+    where: { singleton: true },
+    create: {
+      singleton: true,
+      address: "http://immich.test",
+      apiKeyEncrypted: "none",
+      serverVersion: "3.3.5",
+    },
+    update: {},
+  });
+  const id = uuidv7();
+  await db.photo.create({
+    data: {
+      id,
+      source: "immich",
+      storage: "immich",
+      sourceRef: `asset-${id}`,
+      sourceChecksum: `sum-${id}`,
+      displayKey: mediaKey(id, "display", "webp"),
+      thumbKey: mediaKey(id, "thumb", "webp"),
+      width: 640,
+      height: 480,
+    },
+  });
+  return id;
+}
+
 beforeAll(async () => {
   await db.household.create({ data: { name: "Rivera", timezone: "Europe/London" } });
   const jo = await db.member.create({ data: { name: "Jo", color: "coral", role: "admin" } });
@@ -97,8 +134,48 @@ describe("pictures", () => {
     );
   });
 
+  it("PHO-1: names a photo Immich has, and stores nothing of it", async () => {
+    const photo = await immichPhoto();
+    const member = await updateMember(db, admin, maya, { avatarPhotoId: photo });
+    const picture = member.avatarPhotoId ?? "";
+    expect(picture).not.toBe(photo);
+    expect(member.avatarUrl).toBe(`/api/v1/media/${mediaKey(picture, "thumb", "webp")}`);
+    const row = await db.photo.findUniqueOrThrow({ where: { id: picture } });
+    expect(row).toMatchObject({
+      source: "picture",
+      storage: "immich",
+      sourceRef: `asset-${photo}`,
+      sourceChecksum: `sum-${photo}`,
+      status: "ready",
+      width: 640,
+      height: 480,
+      bytes: null,
+      uploaded: false,
+    });
+    expect(existsSync(dirname(resolvePhotoPath(row.displayKey)))).toBe(false);
+    expect(await pictureFor(db, picture)).toBe(picture);
+  });
+
+  it("PHO-1: refuses a photo Immich has when it's disconnected meanwhile, or its picture would never be marked", async () => {
+    const photo = await immichPhoto();
+    const before = await db.photo.count({ where: { source: "picture" } });
+    let choosing: Promise<unknown> = Promise.resolve();
+    await db.$transaction(async (tx) => {
+      // As disconnecting does: the lock first, and the row gone as it commits.
+      await lockConnection(tx, "update");
+      choosing = pictureFor(db, photo).catch((error: unknown) => error);
+      // Long enough for the write to have read the photo and be waiting for the lock.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+      await tx.immichServer.deleteMany();
+    });
+    expect(await choosing).toMatchObject({ code: "unknown_photo" });
+    expect(await db.photo.count({ where: { source: "picture" } })).toBe(before);
+  });
+
   it("PHO-1, PHO-4: never shows a picture in the library or an album", async () => {
-    const photo = await libraryPhoto();
+    const photo = await immichPhoto();
     const picture = await pictureFor(db, photo);
     const page = await listPhotos(db, admin, { limit: 100 });
     expect(page.photos.map((entry) => entry.id)).toContain(photo);
@@ -157,11 +234,14 @@ describe("pictures", () => {
   });
 
   it("PHO-1: purges a picture nothing uses after a day, and keeps one a member or a step uses", async () => {
-    const unused = await pictureFor(db, await libraryPhoto());
+    const unused = [
+      await pictureFor(db, await libraryPhoto()),
+      await pictureFor(db, await immichPhoto()),
+    ];
     const used = (await db.member.findUniqueOrThrow({ where: { id: maya } })).avatarPhotoId;
     const later = (await import("@app/shared")).nowInstant().add({ hours: 25 });
-    expect((await purgeDeleted(db, { now: later })).pictures).toBeGreaterThanOrEqual(1);
-    expect(await db.photo.findUnique({ where: { id: unused } })).toBeNull();
+    expect((await purgeDeleted(db, { now: later })).pictures).toBeGreaterThanOrEqual(2);
+    expect(await db.photo.count({ where: { id: { in: unused } } })).toBe(0);
     expect(await db.photo.findUnique({ where: { id: used ?? "" } })).not.toBeNull();
     const stepPictures = await db.routineStep.findMany({ where: { photoId: { not: null } } });
     expect(stepPictures.length).toBeGreaterThan(0);

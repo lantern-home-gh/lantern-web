@@ -15,8 +15,8 @@ export const routineStepSchema = z.object({
   title: z.string(),
   emoji: z.string().nullable(),
   /**
-   * Its picture (PHO-1): Lantern's copy of a library photo, kept as its own, and its thumbnail's address. Missing from
-   * answers stored before pictures, which read as none.
+   * Its picture (PHO-1), and its thumbnail's address, null while Immich doesn't have the photo. Missing from answers
+   * stored before pictures, which read as none.
    */
   photoId: z.uuid().nullable().optional(),
   photoUrl: z.string().nullable().optional(),

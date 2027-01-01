@@ -63,9 +63,11 @@ A photo of you shows instead of your buddy, emoji, or initial, wherever your pic
 
 1. In **More**, under **Your picture**, choose **Upload a photo**, and pick one from your device. Where the household has photos from Immich, **Choose from Photos** picks one of those instead.
 
-   Your picture changes everywhere within a few seconds. Lantern keeps its own small copy, which doesn't show in Photos.
+   Your picture changes everywhere within a few seconds. It doesn't show in Photos.
 
 2. To go back to your buddy or initial, choose **Remove**.
+
+A picture you chose from Photos lasts as long as the photo is in Immich. If someone deletes the photo there, or Immich is disconnected, your buddy, emoji, or initial shows again. A photo you upload stays until you change it.
 
 If Lantern says it can't read the file, choose a JPEG, PNG, or WebP photo. Photos larger than 15 MB aren't taken.
 

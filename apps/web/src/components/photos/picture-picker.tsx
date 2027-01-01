@@ -1,5 +1,5 @@
 // picture-picker.tsx: choosing a picture from the photo library, or for an avatar uploading one: a member's photo
-// avatar, a routine step's picture, or a reward's. The server keeps the photo as Lantern's own copy.
+// avatar, a routine step's picture, or a reward's. The server makes a picture of the photo as the form is saved.
 "use client";
 
 import { ImageIcon } from "lucide-react";

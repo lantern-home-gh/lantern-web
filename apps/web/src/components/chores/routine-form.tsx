@@ -247,7 +247,7 @@ export function RoutineForm({
                     <XIcon />
                   </IconButton>
                 </div>
-                {/* A picture from the library (PHO-1), which step mode shows; the server keeps its own copy. */}
+                {/* A picture from the library (PHO-1), which step mode shows. */}
                 <PicturePicker
                   label={t("stepPicture", { n })}
                   value={{ id: step.photoId, url: step.photoUrl ?? null }}

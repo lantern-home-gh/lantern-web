@@ -9,7 +9,7 @@ export const rewardSchema = z.object({
   id: z.uuid(),
   title: z.string(),
   emoji: z.string().nullable(),
-  /** Its picture: Lantern's copy of a library photo (PHO-1), and its thumbnail's address. */
+  /** Its picture (PHO-1), and its thumbnail's address, null while Immich doesn't have the photo. */
   photoId: z.uuid().nullable(),
   photoUrl: z.string().nullable(),
   /** In points. */

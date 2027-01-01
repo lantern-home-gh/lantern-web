@@ -1,20 +1,21 @@
 // rewards.ts: the household's reward catalog: listing it, and an adult's adding, changing, and deleting a reward.
 // Asking for one and approving it are redemptions (#727).
 
-import { mediaUrl, nowInstant, type NewReward, type Reward, type RewardUpdate } from "@app/shared";
+import { nowInstant, type NewReward, type Reward, type RewardUpdate } from "@app/shared";
 import { recordAudit } from "../audit";
 import { publishChange } from "../changes/notify";
 import type { Db, Tx } from "../db";
 import { fromInstant } from "../db/dates";
 import { ConflictError, NotFoundError, ValidationFailedError } from "../errors";
 import { authorize } from "../permissions";
+import { PICTURE, pictureUrl, type PictureRow } from "../photos/picture-url";
 import { pictureFor } from "../photos/pictures";
 import type { Principal } from "../principal";
 
 /** What every reward read takes with it: who it's for, and its picture's thumbnail. */
 const REWARD_INCLUDE = {
   members: { select: { memberId: true } },
-  photo: { select: { thumbKey: true } },
+  photo: { select: PICTURE },
 } as const;
 
 /** A reward row as {@link REWARD_INCLUDE} reads it. */
@@ -23,7 +24,7 @@ interface RewardRow {
   readonly title: string;
   readonly emoji: string | null;
   readonly photoId: string | null;
-  readonly photo: { readonly thumbKey: string } | null;
+  readonly photo: PictureRow | null;
   readonly cost: number;
   readonly quantityRemaining: number | null;
   readonly active: boolean;
@@ -42,7 +43,7 @@ function toReward(row: RewardRow): Reward {
     title: row.title,
     emoji: row.emoji,
     photoId: row.photoId,
-    photoUrl: row.photo === null ? null : mediaUrl(row.photo.thumbKey),
+    photoUrl: pictureUrl(row.photo),
     cost: row.cost,
     quantityRemaining: row.quantityRemaining,
     active: row.active,
@@ -68,8 +69,8 @@ async function checkMembers(tx: Tx, memberIds: readonly string[]): Promise<void>
 }
 
 /**
- * A reward's picture as Lantern's own copy (`pictureFor`), made before the write's transaction, since files can't roll
- * back; a copy the write then doesn't keep is purged after a day.
+ * A reward's picture (`pictureFor`), made before the write's transaction, since files can't roll back; a picture the
+ * write then doesn't keep is purged after a day.
  *
  * @param db - The database client.
  * @param photoId - The picture as written: a library photo, a picture, or null.

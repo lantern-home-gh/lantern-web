@@ -31,6 +31,7 @@ import { recordServerError } from "../reports/outbox";
 import { freeAlbumName } from "./albums";
 import { connectedClient, type ImmichDependencies } from "./connection";
 import { leaveUnlinkedPhotos, lockConnection } from "./leave";
+import { checkPictures } from "./pictures";
 
 /** How often a healthy connection syncs (PHO-1). */
 export const IMMICH_SYNC_MINUTES = 15;
@@ -178,17 +179,18 @@ type RenderedAsset = RenderedPhoto & { readonly clip?: Uint8Array };
  * Syncs the linked albums now. On success the next sync is due in 15 minutes, or at once while photos never tried
  * remain to download (`remaining`) or photos to make larger; on a failure, the code is recorded and the next try
  * waits 15 minutes, doubling up to four hours. New photos come first; the budget left over makes photos larger for a
- * larger display (#664). A photo whose files are gone from the data directory is downloaded again (#2056).
+ * larger display (#664). A photo whose files are gone from the data directory is downloaded again (#2056). Avatars and
+ * other pictures Immich has are checked before the downloads (`checkPictures`).
  *
- * Network calls: Immich's album list, each linked album's photos (and videos, while Short videos is on), each new
- * photo's original or preview, each new clip's preview and playback encoding, each photo made larger's again, and
- * Immich's version after a failed download. Side effects: linked albums the album list lacks
- * unchosen (deleted softly); photos made larger replaced by a new row with their files, the old row deleted softly and
- * its files removed;
+ * Network calls: Immich's album list, each linked album's photos (and videos, while Short videos is on), the thumbnail
+ * of each picture's photo no linked album holds, each new photo's original or preview, each new clip's preview and
+ * playback encoding, each photo made larger's again, and Immich's version after a failed download or a picture not
+ * found. Side effects: linked albums the album list lacks unchosen (deleted softly); photos made larger replaced by a
+ * new row with their files, the old row deleted softly and its files removed;
  * `photo` rows added (ready, or failed with why) with their files under `photos/<id>/`; photos no linked album holds
  * deleted softly with their files removed, and ones back in an album restored and downloaded again; `album_photo`
- * links added and removed; the `immich_server` row's sync state; `photo`, `album`, and `immich` notices; a warning and
- * a server error report when photos' files were gone.
+ * links added and removed; pictures made ready or unavailable, with their notices; the `immich_server` row's sync
+ * state; `photo`, `album`, and `immich` notices; a warning and a server error report when photos' files were gone.
  *
  * @param db - The database client.
  * @param options - The fetch, secret, HEIC thread, environment, time, budget, and logger.
@@ -245,6 +247,7 @@ export async function syncImmich(db: Db, options: ImmichSyncOptions): Promise<Im
   if (listed.refetching > 0) await reportLostFiles(db, listed.refetching, options.logger);
   // Files go once the rows that name them are committed as left: a revival downloads them again (PHO-1).
   for (const id of [...listed.left, ...listed.replaced]) await removePhotoFiles(id, options.env);
+  await checkPictures(db, listed.client, listed.wanted);
   const displaySize = await displayRenditionSize(db);
   const run = { ...options, displaySize, started: performance.now(), now };
   const { added, remaining, failure } = await download(db, listed.client, listed.todo, run);

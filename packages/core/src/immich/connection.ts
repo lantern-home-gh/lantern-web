@@ -27,6 +27,7 @@ import { LiveGate } from "../integrations/immich/live";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
 import { leaveUnlinkedPhotos, lockConnection } from "./leave";
+import { dropPictures } from "./pictures";
 
 /** The key purpose for Immich API keys (crypto.ts derives a separate key per purpose from APP_SECRET_KEY). */
 const KEY_PURPOSE = "immich-api-key";
@@ -429,10 +430,11 @@ export async function connectedClient(
 /**
  * Disconnects Immich, repeatably: the connection and its key are deleted, every linked album is unlinked, deleted
  * softly, so linking it again within 30 days revives it, and with them every Immich photo leaves the library, as no
- * sync will run to take them out.
+ * sync will run to take them out. Avatars and other pictures that are Immich's stop showing until it's connected again.
  *
- * Side effects: deletes the `immich_server` row, sets `deleted_at` on the linked albums and the Immich photos, audits
- * `immich.disconnect`, publishes `immich`, `album`, and `photo` notices, and then removes those photos' files.
+ * Side effects: deletes the `immich_server` row, sets `deleted_at` on the linked albums and the Immich photos, marks
+ * Immich's pictures unavailable (`dropPictures`, with its notices), audits `immich.disconnect`, publishes `immich`,
+ * `album`, and `photo` notices, and then removes those photos' files.
  *
  * @param db - The database client.
  * @param principal - Admins only (`settings.manage`).
@@ -455,6 +457,7 @@ export async function disconnectImmich(
       data: { deletedAt: fromInstant(now) },
     });
     const left = await leaveUnlinkedPhotos(tx, now);
+    await dropPictures(tx);
     await tx.immichServer.delete({ where: { id } });
     await recordAudit(tx, {
       principal,

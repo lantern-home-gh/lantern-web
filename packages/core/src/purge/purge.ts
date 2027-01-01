@@ -37,7 +37,7 @@ export interface PurgeCounts {
   readonly budgetMerchants: number;
   readonly recipePhotos: number;
   readonly unreferencedPhotos: number;
-  /** Pictures copied from the library that no member, no live routine's step, and no live reward uses. */
+  /** Pictures that no member, no live routine's step, and no live reward uses. */
   readonly pictures: number;
   /** Link previews' pictures that no live comment's link uses (LST-13). */
   readonly linkPictures: number;
@@ -242,9 +242,8 @@ export async function purgeDeleted(
     unreferenced.map((photo) => photo.id),
     env,
   );
-  // PHO-1: a picture copied from the library that no member's avatar, no live routine's step, and no live reward uses
-  // goes after a day, as an unused recipe photo does; a deleted routine's steps and a deleted reward lose theirs (SET
-  // NULL).
+  // PHO-1: a picture that no member's avatar, no live routine's step, and no live reward uses goes after a day, as an
+  // unused recipe photo does; a deleted routine's steps and a deleted reward lose theirs (SET NULL).
   const unusedPictures = await db.photo.findMany({
     where: {
       source: "picture",

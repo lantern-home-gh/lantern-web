@@ -91,5 +91,6 @@ Choose a routine or habit in **All chores**, or a habit card's title, to change 
 - **"Give it at least one step."** Add a step under **Steps** before saving.
 - **"Say how many, from 1 to 100."** A habit's target goes under **How many**.
 - **Choose a photo shows no photos.** Pictures come from the family's photos, which come from Immich ([Photos](photos.md)). An emoji works without them.
+- **A step's picture is gone.** Someone deleted the photo in Immich, or Immich was disconnected. It comes back if the photo does. Otherwise, change the routine and choose another.
 
 **Next:** [Points and rewards](rewards.md).

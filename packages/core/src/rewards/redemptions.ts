@@ -5,7 +5,7 @@
 // member; approving takes all three, the member last through appendPoints. Chore completions lock their chore and
 // then the member (before the completion's insert, #1349), and nothing locks a member before a reward, so no two writes wait on each other in a circle.
 
-import { mediaUrl, nowInstant, type NewRedemption, type Redemption } from "@app/shared";
+import { nowInstant, type NewRedemption, type Redemption } from "@app/shared";
 import { recordAudit } from "../audit";
 import { publishChange } from "../changes/notify";
 import type { Db, Tx } from "../db";
@@ -13,12 +13,13 @@ import { fromInstant, toInstant } from "../db/dates";
 import { ConflictError, NotFoundError, ValidationFailedError } from "../errors";
 import { getHouseholdSettings } from "../household/household";
 import { authorize } from "../permissions";
+import { PICTURE, pictureUrl, type PictureRow } from "../photos/picture-url";
 import { appendPoints } from "../points/ledger";
 import { actingMemberId, describePrincipal, type Principal } from "../principal";
 
 /** What every redemption read takes with it: the reward as it is now. */
 const REDEMPTION_INCLUDE = {
-  reward: { select: { title: true, emoji: true, photo: { select: { thumbKey: true } } } },
+  reward: { select: { title: true, emoji: true, photo: { select: PICTURE } } },
 } as const;
 
 /** A redemption row as {@link REDEMPTION_INCLUDE} reads it. */
@@ -35,7 +36,7 @@ interface RedemptionRow {
   readonly reward: {
     readonly title: string;
     readonly emoji: string | null;
-    readonly photo: { readonly thumbKey: string } | null;
+    readonly photo: PictureRow | null;
   };
 }
 
@@ -52,7 +53,7 @@ function toRedemption(row: RedemptionRow): Redemption {
     reward: {
       title: row.reward.title,
       emoji: row.reward.emoji,
-      photoUrl: row.reward.photo === null ? null : mediaUrl(row.reward.photo.thumbKey),
+      photoUrl: pictureUrl(row.reward.photo),
     },
     memberId: row.memberId,
     status: row.status,

@@ -74,8 +74,8 @@ export const memberSchema = z.object({
   email: z.email().nullable(),
   hasPin: z.boolean(),
   /**
-   * A photo avatar (PHO-1): Lantern's copy of a library photo, shown before the emoji or initial, and its thumbnail's
-   * address. Missing from answers stored before pictures, which read as none.
+   * A photo avatar (PHO-1): a picture, shown before the emoji or initial, and its thumbnail's address, null while
+   * Immich doesn't have the photo. Missing from answers stored before pictures, which read as none.
    */
   avatarPhotoId: z.uuid().nullable().optional(),
   avatarUrl: z.string().nullable().optional(),

@@ -1,12 +1,13 @@
 // goals.ts: savings goals: the reward a member is saving for, pinned and unpinned, and read for the chore columns'
 // headers with what each costs.
 
-import { mediaUrl, type SavingsGoal } from "@app/shared";
+import type { SavingsGoal } from "@app/shared";
 import { publishChange } from "../changes/notify";
 import type { Db, Tx } from "../db";
 import { ConflictError, NotFoundError, ValidationFailedError } from "../errors";
 import { getHouseholdSettings } from "../household/household";
 import { authorize } from "../permissions";
+import { PICTURE, pictureUrl } from "../photos/picture-url";
 import type { Principal } from "../principal";
 
 /**
@@ -34,7 +35,7 @@ export async function setSavingsGoal(
   return db.$transaction(async (tx) => {
     const reward = await tx.reward.findUnique({
       where: { id: rewardId },
-      include: { members: { select: { memberId: true } }, photo: { select: { thumbKey: true } } },
+      include: { members: { select: { memberId: true } }, photo: { select: PICTURE } },
     });
     if (reward?.deletedAt !== null) throw new NotFoundError("There is no such reward.");
     const member = await tx.member.count({
@@ -55,7 +56,7 @@ export async function setSavingsGoal(
       rewardId,
       title: reward.title,
       emoji: reward.emoji,
-      photoUrl: reward.photo === null ? null : mediaUrl(reward.photo.thumbKey),
+      photoUrl: pictureUrl(reward.photo),
       cost: reward.cost,
     };
   });
@@ -101,7 +102,7 @@ export async function savingsGoalsOf(
     },
     include: {
       reward: {
-        include: { members: { select: { memberId: true } }, photo: { select: { thumbKey: true } } },
+        include: { members: { select: { memberId: true } }, photo: { select: PICTURE } },
       },
     },
   });
@@ -114,7 +115,7 @@ export async function savingsGoalsOf(
       rewardId: reward.id,
       title: reward.title,
       emoji: reward.emoji,
-      photoUrl: reward.photo === null ? null : mediaUrl(reward.photo.thumbKey),
+      photoUrl: pictureUrl(reward.photo),
       cost: reward.cost,
     };
   }

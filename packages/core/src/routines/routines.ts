@@ -3,7 +3,6 @@
 
 import {
   EVERY_DAY,
-  mediaUrl,
   nowInstant,
   type NewRoutine,
   type Routine,
@@ -16,6 +15,7 @@ import type { Db, Tx } from "../db";
 import { fromInstant } from "../db/dates";
 import { ConflictError, NotFoundError, ValidationFailedError } from "../errors";
 import { authorize } from "../permissions";
+import { PICTURE, pictureUrl, type PictureRow } from "../photos/picture-url";
 import { pictureFor } from "../photos/pictures";
 import type { Principal } from "../principal";
 
@@ -26,7 +26,7 @@ const CODES = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as const;
 /** A routine's steps as every reader reads them: in order, with each one's picture's thumbnail (PHO-1). */
 export const ROUTINE_STEPS = {
   orderBy: { sortOrder: "asc" },
-  include: { photo: { select: { thumbKey: true } } },
+  include: { photo: { select: PICTURE } },
 } as const;
 
 const WITH_STEPS = { steps: ROUTINE_STEPS } as const;
@@ -37,7 +37,7 @@ interface StepRow {
   readonly title: string;
   readonly emoji: string | null;
   readonly photoId: string | null;
-  readonly photo: { readonly thumbKey: string } | null;
+  readonly photo: PictureRow | null;
 }
 
 /**
@@ -52,13 +52,13 @@ export function toRoutineStep(step: StepRow): RoutineStep {
     title: step.title,
     emoji: step.emoji,
     photoId: step.photoId,
-    photoUrl: step.photo === null ? null : mediaUrl(step.photo.thumbKey),
+    photoUrl: pictureUrl(step.photo),
   };
 }
 
 /**
- * The steps of a write with their pictures as Lantern's own copies (`pictureFor`), made before the write's transaction,
- * since files can't roll back; a copy the write then doesn't keep is purged after a day.
+ * The steps of a write with their pictures (`pictureFor`), made before the write's transaction, since files can't roll
+ * back; a picture the write then doesn't keep is purged after a day.
  *
  * @param db - The database client.
  * @param steps - The steps as written.

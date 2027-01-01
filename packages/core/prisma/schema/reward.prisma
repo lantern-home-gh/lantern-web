@@ -7,7 +7,7 @@ model Reward {
   id                String         @id @default(uuid(7)) @db.Uuid
   title             String         @db.VarChar(100)
   emoji             String?
-  // A picture copied from the library (PHO-1); SetNull, though a picture goes only once nothing uses it.
+  // Its picture (PHO-1); SetNull, though a picture goes only once nothing uses it.
   photoId           String?        @map("photo_id") @db.Uuid
   photo             Photo?         @relation(fields: [photoId], references: [id], onDelete: SetNull)
   // In points; above zero (a CHECK in the migration).
