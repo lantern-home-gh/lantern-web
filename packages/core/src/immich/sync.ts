@@ -3,8 +3,8 @@
 
 // Only a complete listing decides what leaves: a server that fails while any linked album is read changes nothing, and
 // an album is unchosen only when a successful album list lacks it. The pictures are Immich's to send, each time a
-// screen asks for one (photos/source.ts). Photos stored here before that keep their files
-// (docs/decisions/2166-immich-list-only.md).
+// screen asks for one (photos/source.ts, docs/decisions/2166-immich-list-only.md). Photos stored here before that are
+// handed over to Immich at the end of a sync that found them there (convert.ts).
 
 import { type Temporal, immichErrorCodeSchema, nowInstant } from "@app/shared";
 import { publishChange } from "../changes/notify";
@@ -17,6 +17,7 @@ import type { ImmichAsset, ImmichClient } from "../integrations/immich/client";
 import type { Logger } from "../logger";
 import { freeAlbumName } from "./albums";
 import { checkMayShowPictures, connectedClient, type ImmichDependencies } from "./connection";
+import { convertStored } from "./convert";
 import { leaveUnlinkedPhotos, lockConnection } from "./leave";
 import {
   KNOWN,
@@ -110,10 +111,11 @@ interface Applied {
  * photos but may not show them would otherwise look healthy in Settings while every picture failed.
  *
  * Network calls: Immich's album list, each linked album's photos (and videos, while Short videos is on), a thumbnail,
- * and then what `checkPictures` asks. Side effects: linked albums the album list lacks unchosen (deleted softly);
- * `photo` rows added, brought up to date, and restored; photos no linked album holds deleted softly, and the files of
- * those stored here removed; `album_photo` links added and removed; pictures made ready or unavailable, with their
- * notices; the `immich_server` row's sync state; `photo`, `album`, and `immich` notices.
+ * and then what `checkPictures` and `convertStored` ask. Side effects: linked albums the album list lacks unchosen
+ * (deleted softly); `photo` rows added, brought up to date, and restored; photos no linked album holds deleted softly,
+ * and the files of those stored here removed; `album_photo` links added and removed; pictures made ready or
+ * unavailable, with their notices; stored photos and pictures handed over to Immich; the `immich_server` row's sync
+ * state; `photo`, `album`, and `immich` notices.
  *
  * @param db - The database client.
  * @param options - The fetch, secret, environment, time, and logger.
@@ -151,6 +153,7 @@ export async function syncImmich(db: Db, options: ImmichSyncOptions): Promise<Im
     [...left, ...replaced].map((id) => () => removePhotoFiles(id, options.env)),
   );
   await checkPictures(db, client, listing.wanted);
+  await convertStored(db, client, listing.wanted, { ...options, now });
   await recordOutcome(db, { now, code: null, soon, skippedVideos: listing.skippedVideos });
   return { outcome: "synced", added, left: left.length };
 }

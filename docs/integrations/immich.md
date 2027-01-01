@@ -77,7 +77,8 @@ One album's photos, a page at a time (`size` 500 of the allowed 1 to 1000), with
 |`duration`|a video's length: `H:MM:SS.ffffff` as a string before 3.0, integer milliseconds (nullable) from 3.0|yes, for a video (`durationMsOf`); one without a length is left out|
 |`fileCreatedAt`|date-time (UTC)|yes, as when it was taken: Immich's own order, from the photo's EXIF when it has one|
 |`exifInfo.description`|string or null|yes, as the caption; blank is none|
-|`checksum`|base64 SHA-1|yes, to notice a replaced file|
+|`checksum`|base64 SHA-1 of the file, or of its path in an external library|yes, to notice a replaced file|
+|`fileModifiedAt`|when the file last changed on its disk; a library scan that finds another time reads the file again|yes, to notice a replaced file in an external library (#2167)|
 |`updatedAt`|date-time|yes, for how long a photo has waited (Syncing, below)|
 |`thumbhash`|base64 string or null|yes, a hash of the preview: null until Immich has made the preview and thumbnail, which are a 404 until then, and another one once a replaced file's preview is made|
 |`width`, `height`|integers or null, from 2.5|yes, the size as it's seen|
@@ -141,7 +142,7 @@ How Immich replaces a file was read in its source at `v2.0.0` and `v3.3.5` on 20
 
 Short videos (PHO-7, #936) are off until an admin turns them on in Settings → Integrations (`PATCH /api/v1/integrations/immich` with `videos`, which brings the next sync forward). While on, each linked album is searched a second time for `VIDEO`s. A video of 30 seconds or less (`MAX_CLIP_MS`) joins as `kind: "video"` with `duration_ms`. A longer one, or one without a length, is left out, and how many the last sync left out shows under the switch (`skipped_videos`). Turned off, the next sync lists photos alone, so the clips leave the library as any photo no chosen album holds does.
 
-Photos and clips stored here before #2166 keep their files, and show from them, until #2167. One whose file is lost shows from Immich (`docs/decisions/2164-immich-pictures-live.md`).
+Photos and clips stored here before #2166 are shown from Immich once a sync has listed them, unchanged and with a preview, and Immich has sent the photo's thumbnail, and a clip's first bytes. It asks for 500 of them after a sync, 8 at a time. So are the avatars and other pictures copied from them (`convertStored` in `packages/core/src/immich/convert.ts`, #2167, `docs/decisions/2167-converting-stored-copies.md`). Their files stay until #2169. Until then, a stored photo whose file is lost shows from Immich too (`docs/decisions/2164-immich-pictures-live.md`).
 
 Avatars, routine pictures, and rewards' pictures can name a photo in Immich (`storage` `immich`, #2165, `docs/decisions/2165-immich-picture-references.md`), which may be in no chosen album by then. After reading the albums, each sync asks for the thumbnail of every such photo it didn't list (`checkPictures` in `packages/core/src/immich/pictures.ts`). A thumbnail makes the picture ready. `immich_not_found` makes it unavailable, but only if `GET /server/version` then answers, since a proxy sends a 404 for everything while Immich is stopped. Any other failure changes nothing and doesn't fail the sync. Immich goes on sending a trashed photo's thumbnail until its trash is emptied. Disconnecting makes them all unavailable, and the first sync after connecting again brings back those Immich has.
 

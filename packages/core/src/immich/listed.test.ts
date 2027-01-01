@@ -34,6 +34,7 @@ function asset(minutes: number, extra: Partial<ImmichAsset> = {}): ImmichAsset {
     thumbhash: "hash",
     width: 4000,
     height: 3000,
+    fileChangedAt: NOW.subtract({ hours: 48 }),
     updatedAt: NOW.subtract({ minutes }),
     ...extra,
   };
@@ -148,5 +149,8 @@ describe("a known photo's row", () => {
     expect(followed(stored, asset(0), { back: true, oldPreview: false })).toEqual(live);
     const failed = { ...stored, status: "failed", error: "corrupt" } as const;
     expect(followed(failed, asset(0), AS_IS)).toEqual(live);
+    // Handed over to Immich, it has Immich's size, and what its row says of its files stays as long as they do.
+    const files = { bytes: 9, displaySize: 1920 };
+    expect(followed({ ...stored, storage: "immich" }, asset(0), AS_IS)).toEqual(row(files));
   });
 });

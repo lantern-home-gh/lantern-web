@@ -582,11 +582,13 @@ describe("changes in Immich", () => {
 });
 
 describe("photos from before nothing was downloaded", () => {
-  it("PHO-2: keep their files, their size, and where they're kept, and follow Immich in the rest", async () => {
+  it("PHO-1: are shown from Immich once a sync finds them there, and keep their files until they leave", async () => {
     const stored = await storedHere("follow");
     // One from before checksums were kept.
     await db.photo.update({ where: { id: stored.id }, data: { sourceChecksum: null } });
-    put({ id: "follow", albumIds: [CAMPING], description: "Words", width: 4000, height: 3000 });
+    const listed = { id: "follow", albumIds: [CAMPING], width: 4000, height: 3000 };
+    // Immich has no preview of it now, so the one here is still needed.
+    put({ ...listed, description: "Words", hasPreview: false });
     expect(await sync()).toMatchObject({ added: 0, left: 0 });
     expect(await photoOf("follow")).toMatchObject({
       id: stored.id,
@@ -594,6 +596,16 @@ describe("photos from before nothing was downloaded", () => {
       caption: "Words",
       width: 1920,
       height: 1440,
+      bytes: 4,
+    });
+    put({ ...listed, description: "Words" });
+    expect(await sync()).toMatchObject({ added: 0, left: 0 });
+    expect(await photoOf("follow")).toMatchObject({
+      id: stored.id,
+      storage: "immich",
+      caption: "Words",
+      width: 4000,
+      height: 3000,
       displaySize: 1920,
       bytes: 4,
       sourceChecksum: "sum-follow",

@@ -77,8 +77,9 @@ beforeAll(async () => {
   await photo("immich", 9000, { deleted: true });
   await photo("immich", null, { status: "failed" });
   await photo("immich", 7000, { hidden: true });
-  // One Immich keeps takes nothing here, whatever size its row still has from when its file was here.
+  // One handed over to Immich has its size for as long as its files are here. One that never had any takes nothing.
   await photo("immich", 5000, { storage: "immich" });
+  await photo("immich", null, { storage: "immich" });
   // Nor does one in the storage bucket, which counts toward the limit on uploads alone (limit.int.test.ts).
   await photo("recipe", 6000, { storage: "bucket" });
   await photo("recipe", 300);
@@ -115,7 +116,7 @@ describe("getStorageUsage", () => {
   it("PHO-6: sums the photos by source and the backups", async () => {
     const usage = await getStorageUsage(db, admin, { env, statDisk: disk(500) });
     expect(usage.photos).toEqual([
-      { source: "immich", count: 2, bytes: 3500 },
+      { source: "immich", count: 3, bytes: 8500 },
       { source: "recipe", count: 2, bytes: 300 },
     ]);
     expect(usage.backups).toEqual({ count: 2, bytes: 42 });

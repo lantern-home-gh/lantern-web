@@ -72,8 +72,9 @@ model Photo {
   /// Why it can't be shown: `unavailable`, a picture Immich no longer has. A library photo from before #2166 may have
   /// another reason, from when it was downloaded, until a sync makes it ready.
   error              String?     @db.VarChar(40)
-  /// The renditions' size on disk together, for storage usage; null for a photo with no files here, and for recipe and
-  /// demo photos stored before #605 until the worker's next start reads their files (`backfillPhotoSizes`).
+  /// The renditions' size on disk together, for storage usage. A photo handed over to Immich keeps it for as long as its
+  /// files are here (#2167). Null for one with no files, and for recipe and demo photos stored before #605 until the
+  /// worker's next start reads their files (`backfillPhotoSizes`).
   bytes              Int?
   takenAt            DateTime?   @map("taken_at") @db.Timestamptz(3)
   /// Where it stands in the library, newest first: when it was taken, or, without a date, when it was added.
@@ -82,7 +83,8 @@ model Photo {
   /// Where it came from, never where it's kept: the demo's photos, and uploads from before #653, are `immich` with a
   /// made-up `source_ref`, and their files are the only copy.
   source             PhotoSource
-  /// Where it's kept. CHECKed: `immich` and `linked` have a `source_ref`.
+  /// Where it's shown from. CHECKed: `immich` and `linked` have a `source_ref`. A photo stored here before #2166 says
+  /// `immich` once Immich was asked for it and sent it (#2167). That alone says that its files may go, which #2169 does.
   storage            PhotoStorage @default(local)
   /// The link to the household that has a `linked` picture. CHECKed: only a deleted or failed photo may lack it, so
   /// unlinking takes that household's photos out before it deletes the link, which sets this null.

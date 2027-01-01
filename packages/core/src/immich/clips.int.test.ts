@@ -117,7 +117,9 @@ describe("short videos", () => {
     await writePhotoFiles(stored?.id ?? "", [{ key, bytes: FAKE_CLIP }]);
     await db.photo.update({ where: { id: stored?.id }, data: { storage: "local", bytes: 24 } });
     expect(await sync()).toMatchObject({ added: 0, left: 0 });
-    expect(await photoOf("short")).toMatchObject({ storage: "local", bytes: 24 });
+    // Immich's to show now, and its file still here.
+    expect(await photoOf("short")).toMatchObject({ storage: "immich", bytes: 24 });
+    expect(existsSync(resolvePhotoPath(key))).toBe(true);
     expect(await setImmichVideos(db, admin, false)).toMatchObject({
       videos: false,
       skippedVideos: 0,

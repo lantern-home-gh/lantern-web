@@ -65,7 +65,7 @@ function limitUsage(
 }
 
 /**
- * How much disk Lantern uses. Photos are the ready ones kept here, neither deleted nor hidden, recipe photos among
+ * How much disk Lantern uses. Photos are the ready ones with files here, neither deleted nor hidden, recipe photos among
  * them, each counted by the bytes its renditions take; a deleted photo's files stay until the purge, and only the
  * disk's free space shows them, while a hidden one's are deleted as it's hidden (#1209).
  *
@@ -92,7 +92,13 @@ export async function getStorageUsage(
   const [photos, backups, disk, settings, uploads] = await Promise.all([
     db.photo.groupBy({
       by: ["source"],
-      where: { storage: "local", status: "ready", deletedAt: null, hidden: false },
+      where: {
+        status: "ready",
+        deletedAt: null,
+        hidden: false,
+        // A photo handed over to Immich keeps its size for as long as its files are here (immich/convert.ts).
+        OR: [{ storage: "local" }, { storage: "immich", bytes: { not: null } }],
+      },
       _count: { _all: true },
       _sum: { bytes: true },
       orderBy: { source: "asc" },

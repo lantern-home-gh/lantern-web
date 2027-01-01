@@ -14,6 +14,8 @@ export interface FakeAsset {
   readonly albumIds: readonly string[];
   readonly type?: "IMAGE" | "VIDEO";
   readonly fileCreatedAt?: string;
+  /** When the original last changed on its disk; years before any test by default. */
+  readonly fileModifiedAt?: string;
   readonly description?: string | null;
   readonly isTrashed?: boolean;
   readonly visibility?: "timeline" | "archive" | "hidden" | "locked";
@@ -395,6 +397,7 @@ function assetAnswer(asset: FakeAsset, version: FakeImmichState["version"]) {
     id: asset.id,
     type: asset.type ?? "IMAGE",
     fileCreatedAt: asset.fileCreatedAt ?? "2031-02-14T09:30:00.000Z",
+    fileModifiedAt: asset.fileModifiedAt ?? "2020-02-14T09:30:00.000Z",
     checksum: asset.checksum ?? `sum-${asset.id}`,
     updatedAt: asset.updatedAt ?? UPDATED,
     isTrashed: asset.isTrashed ?? false,

@@ -93,8 +93,13 @@ export interface ImmichAsset {
   readonly takenAt: Temporal.Instant;
   /** Its description in Immich; null when blank. */
   readonly caption: string | null;
-  /** The original file's SHA-1, base64: a new one means the file was replaced. */
+  /**
+   * The original file's SHA-1, base64: a new one means the file was replaced. In an external library it's the SHA-1 of
+   * the file's path instead, and stays when another file is put there.
+   */
   readonly checksum: string;
+  /** When the original file was last changed on its disk, which is all that tells of a new one in an external library. */
+  readonly fileChangedAt: Temporal.Instant;
   /** Its width and height in pixels as it's seen, turned upright; null when Immich didn't read them. */
   readonly width: number | null;
   readonly height: number | null;
@@ -175,6 +180,7 @@ const assetSchema = z.object({
   // Milliseconds from Immich 3.0; before, a string such as "0:00:12.345678" (docs/integrations/immich.md).
   duration: z.union([z.number(), z.string()]).nullish(),
   fileCreatedAt: instant,
+  fileModifiedAt: instant,
   checksum: z.string(),
   updatedAt: instant,
   isTrashed: z.boolean(),
@@ -479,6 +485,7 @@ function toAsset(asset: z.output<typeof assetSchema>): ImmichAsset {
     takenAt: asset.fileCreatedAt,
     caption: caption === "" ? null : caption,
     checksum: asset.checksum,
+    fileChangedAt: asset.fileModifiedAt,
     width: measured?.[0] ?? null,
     height: measured?.[1] ?? null,
     thumbhash: asset.thumbhash ?? null,

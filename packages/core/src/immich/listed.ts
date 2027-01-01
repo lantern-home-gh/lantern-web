@@ -176,8 +176,8 @@ export function newPhoto(asset: ImmichAsset) {
 
 /**
  * A known photo's row as the listing leaves it, ready to show. One with no files here, because it came back or
- * never arrived, is Immich's to show from now on. One stored here stays stored, and keeps its stored picture's size
- * (#2167 changes that).
+ * never arrived, is Immich's to show from now on. One stored here keeps its stored picture's size until it's handed over
+ * (convert.ts), and after that `bytes` and `displaySize`, which are its files'.
  *
  * @param photo - The photo's row.
  * @param asset - The photo, as Immich listed it.
@@ -194,7 +194,8 @@ export function followed(
 ): KnownPhoto {
   const { caption, takenAt, ...file } = detailsOf(asset);
   const words = { ...photo, caption, takenAt };
-  if (photo.storage === "local" && photo.status === "ready" && !options.back) {
+  const mayHaveFiles = photo.status === "ready" && !options.back;
+  if (photo.storage === "local" && mayHaveFiles) {
     if (options.oldPreview) return words;
     const { durationMs, sourceChecksum, sourceThumbhash } = file;
     return { ...words, durationMs, sourceChecksum, sourceThumbhash };
@@ -205,8 +206,7 @@ export function followed(
     storage: "immich",
     status: "ready",
     error: null,
-    bytes: null,
-    displaySize: null,
+    ...(mayHaveFiles ? {} : { bytes: null, displaySize: null }),
   };
 }
 
