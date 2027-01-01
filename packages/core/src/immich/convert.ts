@@ -71,7 +71,7 @@ interface ConvertOptions {
  *
  * It never fails the sync. When the files can't be read, nothing is handed over, and the next sync tries again.
  *
- * Network calls: a thumbnail for up to {@link ASKED_PER_SYNC} photos, and a clip's first bytes. Side effects: reads
+ * Network calls: both pictures of up to {@link ASKED_PER_SYNC} photos, and a clip's first bytes. Side effects: reads
  * photo files; updates `photo` rows, with `photo` notices; a line in the log when it did something, and one with a
  * server error report when it couldn't.
  *
@@ -165,7 +165,8 @@ async function sentOf(
 }
 
 /**
- * Whether Immich sends a photo's picture now, and for a clip the clip too, which it keeps apart from its picture.
+ * Whether Immich sends a photo now: its thumbnail and its large picture, and for a clip the clip too. Each is a file of
+ * its own there, and a failing disk can take one and leave the others.
  *
  * @param client - The Immich client.
  * @param asset - The photo.
@@ -173,7 +174,9 @@ async function sentOf(
  */
 async function isSent(client: ImmichClient, asset: ImmichAsset): Promise<boolean> {
   try {
+    // The small one first: most that are lost are lost whole.
     await client.openStill(asset.id, "thumbnail");
+    await client.openStill(asset.id, "preview");
     if (asset.kind === "image") return true;
     const clip = await client.openClip(asset.id, { start: 0, end: 7 });
     if (clip.status === 416) return false;

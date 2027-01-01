@@ -323,6 +323,20 @@ describe("photos stored here", () => {
     }
   });
 
+  // Immich keeps the two apart, so a failing disk can take one and leave the other.
+  it("PHO-1: stay files while Immich sends only one of their two pictures", async () => {
+    const ids = [await store("no-large"), await store("no-small")];
+    ids.push(await copyOf(ids[0] ?? ""));
+    const gone = new Uint8Array();
+    list({ id: "no-large", preview: gone }, { id: "no-small", thumbnail: gone }, "kept");
+    await store("kept");
+    await sync();
+    for (const id of ids) expect((await rowOf(id)).storage).toBe("local");
+    list("no-large", "no-small", "kept");
+    await sync();
+    for (const id of ids) expect((await rowOf(id)).storage).toBe("immich");
+  });
+
   // Immich after a failed disk, or restored from a backup without every file: it lists what it has lost, its hash and
   // checksum with it, and the file here is the only one.
   it("PHO-1: stay files while Immich lists them and can't send them", async () => {
