@@ -1,5 +1,5 @@
-// route.ts: GET /api/v1/media/:key (PHO): a photo's file, or a video's clip, for anyone signed in to the household or a
-// paired display.
+// route.ts: GET /api/v1/media/:key (PHO): a photo, or a video's clip, from Lantern's files or passed on from Immich, for
+// anyone signed in to the household or a paired display.
 
 // Photos are private: the browser may cache one for good (a key never changes its picture), but nothing shared may, and
 // the file can't run as anything but an image or a video. Any file can be asked for in ranges, which is how a video
@@ -20,7 +20,12 @@ interface Params {
 /**
  * Sends the file, or 304 when the browser's copy is current, or 206 with the one range a `Range` header asks for
  * (`parseByteRange`) while `If-Range` names the current ETag or is absent. 400 for a malformed key; 401 without
- * credentials or with a ticket malformed, forged, expired, or for a signed-out app; 404 for an unknown, hidden, or deleted photo, or a missing file; 416 for a range past the file's end.
+ * credentials or with a ticket malformed, forged, expired, or for a signed-out app; 404 for an unknown, hidden, or
+ * deleted photo, or one neither Lantern nor Immich has; 416 for a range past the file's end; 502 with Immich's code when
+ * the photo is there and Immich doesn't answer. Only a 200, a 206, and a 304 may be kept, and a clip from Immich, which
+ * has no ETag, not at all.
+ *
+ * Network calls: Immich, for a photo it has, after every check, and never for a HEAD or a 304.
  */
 export const GET = defineRoute<undefined, undefined, Params>({
   method: "GET",
@@ -39,17 +44,20 @@ export const GET = defineRoute<undefined, undefined, Params>({
     }
     const media = await openMedia(db, principal, params.key);
     const headers = new Headers({
-      ETag: media.etag,
-      // A key always names the same picture; "private" keeps it out of shared caches.
-      "Cache-Control": "private, max-age=31536000, immutable",
+      // A key always names the same picture, unless there's no ETag; "private" keeps it out of shared caches.
+      "Cache-Control":
+        media.etag === null ? "private, no-cache" : "private, max-age=31536000, immutable",
       // SECURITY: the type comes from a fixed list; nosniff, a sandbox, and no sources keep a crafted file inert.
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "Content-Disposition": "inline",
       "Accept-Ranges": "bytes",
     });
-    if (request.headers.get("if-none-match") === media.etag) {
-      return new Response(null, { status: 304, headers });
+    if (media.etag !== null) {
+      headers.set("ETag", media.etag);
+      if (request.headers.get("if-none-match") === media.etag) {
+        return new Response(null, { status: 304, headers });
+      }
     }
     // A range of an older copy would splice two files together, so a changed file is sent whole (RFC 9110, 13.1.5).
     const ifRange = request.headers.get("if-range");
@@ -57,7 +65,13 @@ export const GET = defineRoute<undefined, undefined, Params>({
       ifRange === null || ifRange === media.etag
         ? parseByteRange(request.headers.get("range"))
         : null;
-    const answer = await media.answer({ range });
+    const answer = await media.answer({
+      range,
+      head: request.method === "HEAD",
+      signal: request.signal,
+    });
+    // It has no picture in it to keep.
+    if (answer.status === 416) headers.set("Cache-Control", "no-store");
     for (const [name, value] of Object.entries(answer.headers)) headers.set(name, value);
     return new Response(answer.body, { status: answer.status, headers });
   },

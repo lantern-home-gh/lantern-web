@@ -25,7 +25,10 @@ export class BodyTooLargeError extends Error {
  * @returns The bytes.
  * @throws BodyTooLargeError past the limit (the rest is not read).
  */
-export async function readCappedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+export async function readCappedBytes(
+  response: Response,
+  maxBytes: number,
+): Promise<Uint8Array<ArrayBuffer>> {
   if (response.body === null) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

@@ -263,6 +263,21 @@ describe("defineRoute", () => {
     );
   });
 
+  // A closed tab stops the calls made for it, which throw its signal's reason: each would be a false error report.
+  it("doesn't log a handler stopped because the browser left, but does log one that failed then", async () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    const browser = new AbortController();
+    const left = new Error("ResponseAborted");
+    browser.abort(left);
+    const request = new Request("http://localhost/api/v1/ping", { signal: browser.signal });
+    const failing = (thrown: Error) =>
+      defineRoute({ method: "GET", auth: "public", handler: () => Promise.reject(thrown) });
+    await problem(await failing(left)(request, {}));
+    expect(error).not.toHaveBeenCalled();
+    await failing(new Error("boom"))(request, {});
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
   // An upload link's path is the capability itself, and a 500 there logged it whole (#1355).
   it("logs a 500's path as the route's pattern, never its values", async () => {
     const logged = vi.spyOn(logger, "error").mockImplementation(() => undefined);

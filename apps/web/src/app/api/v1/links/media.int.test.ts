@@ -7,9 +7,21 @@
 process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
 
-import { acceptLinkInvitation, fetchLinked, getDb, shareAlbum, writePhotoFiles } from "@app/core";
+import {
+  acceptLinkInvitation,
+  deriveKey,
+  encryptSecret,
+  fetchLinked,
+  getDb,
+  shareAlbum,
+  writePhotoFiles,
+} from "@app/core";
 import { linkInvitationResponseSchema, mediaKey } from "@app/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  fakeImmich,
+  serveFakeImmich,
+} from "../../../../../../../packages/core/src/integrations/immich/test-support";
 import { call, seedCalendar, type EventSeed } from "../events/test-support";
 import { POST as ACCEPT } from "./accept/route";
 import { POST as INVITE } from "./invitations/route";
@@ -136,6 +148,39 @@ describe("GET /api/v1/links/media/:id", () => {
     const answer = await network(`http://localhost:3000/api/v1/links/media/${BEACH}`);
     expect(answer.status).toBe(401);
     expect(await answer.json()).toMatchObject({ code: "link_unsigned" });
+  });
+
+  it("LNK-2: passes on a shared photo Immich has, and says when Immich is down", async () => {
+    const immich = fakeImmich({ assets: [{ id: "beach", albumIds: [] }] });
+    const served = await serveFakeImmich(immich.handle);
+    const key = deriveKey(process.env.APP_SECRET_KEY ?? "", "immich-api-key");
+    await db.immichServer.create({
+      data: {
+        address: served.address,
+        apiKeyEncrypted: encryptSecret(key, immich.state.apiKey),
+        serverVersion: "3.3.5",
+      },
+    });
+    const asImmichs = { storage: "immich", sourceRef: "beach" } as const;
+    await db.photo.updateMany({ where: { id: { in: [BEACH, HIDDEN] } }, data: asImmichs });
+    try {
+      const answer = await fetchFromA(BEACH);
+      expect(answer.status).toBe(200);
+      expect(answer.headers.get("content-type")).toBe("image/jpeg");
+      await answer.body?.cancel();
+      expect((await fetchFromA(HIDDEN)).status).toBe(404);
+      expect(immich.state.requests.map((request) => request.path)).toEqual([
+        "/assets/beach/thumbnail?size=preview",
+      ]);
+      immich.state.fail = { path: "/assets", status: 503 };
+      const down = await fetchFromA(BEACH);
+      expect(down.status).toBe(502);
+      expect(down.headers.get("cache-control")).toBe("no-store");
+      expect(await down.json()).toMatchObject({ code: "immich_unreachable" });
+    } finally {
+      await served.close();
+      await db.photo.updateMany({ where: { id: BEACH }, data: { storage: "local" } });
+    }
   });
 
   // An album unshared at A must stop reaching B at once, even before B hears of it.

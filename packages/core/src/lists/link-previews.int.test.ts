@@ -147,7 +147,13 @@ describe("LST-13: link previews", () => {
     expect(link?.image).toMatchObject({ width: 900, height: 473 });
     const key = link?.image?.url.split("/").at(-1) ?? "";
     expect((await stat(resolvePhotoPath(key))).isFile()).toBe(true);
-    const answer = await (await openMedia(db, writer, key)).answer({ range: null });
+    const answer = await (
+      await openMedia(db, writer, key)
+    ).answer({
+      range: null,
+      head: false,
+      signal: new AbortController().signal,
+    });
     expect(answer.headers["Content-Type"]).toBe("image/webp");
     await expect(
       openMedia(db, { kind: "user", userId: "u", memberId: "m", role: "contributor" }, key),

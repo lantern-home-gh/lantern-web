@@ -6,7 +6,7 @@
 
 import type { Db } from "../db";
 import { NotFoundError } from "../errors";
-import { openPicture, type OpenedPicture } from "../photos/source";
+import { KEPT_PHOTO, openPicture, type OpenedPicture } from "../photos/source";
 
 /**
  * Opens a photo's display rendition for a linked household, only while it's in a live album shared with that link,
@@ -31,8 +31,8 @@ export async function openSharedPhoto(
       deletedAt: null,
       albums: { some: { album: { deletedAt: null, linkShares: { some: { linkId } } } } },
     },
-    select: { displayKey: true, storage: true },
+    select: { displayKey: true, ...KEPT_PHOTO },
   });
   if (photo === null) throw new NotFoundError("There is no such photo shared with this link.");
-  return openPicture(photo, photo.displayKey);
+  return openPicture(db, photo, photo.displayKey);
 }

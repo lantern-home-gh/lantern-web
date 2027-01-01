@@ -16,7 +16,8 @@ const paramsSchema = z.object({ id: z.uuid() });
 /**
  * Sends the photo's display rendition. Public, but signed: 401 with `LINK_REFUSALS`' code for a request unsigned,
  * forged, stale, replayed, or for an unknown link; 404 for a photo not in an album shared with that link, hidden,
- * deleted, or with its file missing. Side effects: as readLinkedRequest.
+ * deleted, or with its file missing; 502 with Immich's code when the photo is there and Immich doesn't answer. Side
+ * effects: as readLinkedRequest. Network calls: Immich, for a photo it has.
  */
 export const GET = defineRoute<undefined, undefined, Params>({
   method: "GET",
@@ -27,7 +28,11 @@ export const GET = defineRoute<undefined, undefined, Params>({
     const db = getDb();
     const { linkId } = await readLinkedRequest(db, request, linkKeyLookup(db));
     const media = await openSharedPhoto(db, linkId, params.id);
-    const answer = await media.answer({ range: null });
+    const answer = await media.answer({
+      range: null,
+      head: request.method === "HEAD",
+      signal: request.signal,
+    });
     return new Response(answer.body, {
       status: answer.status,
       headers: {

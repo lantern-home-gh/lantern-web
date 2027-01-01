@@ -493,7 +493,7 @@ function parse<T>(
  * Turns anything thrown into the response for it.
  *
  * Side effects: logs unexpected errors, with the method and the route's pattern but never the body, the headers, or the
- * path's values.
+ * path's values, and keeps an error report. An error that is the request's own abort does neither.
  *
  * @param error - What was thrown.
  * @param request - The request, for the log line.
@@ -502,6 +502,9 @@ function parse<T>(
  */
 function toResponse(error: unknown, request: Request, logPath: string): Response {
   if (error instanceof RequestProblem) return problemResponse(error.problem);
+  // The browser left, and what the handler was doing for it stopped with its signal. Nobody reads this answer and
+  // nothing went wrong, so it's neither logged nor reported: a closed tab stops every picture it was waiting for.
+  if (request.signal.aborted && error === request.signal.reason) return problemResponse(INTERNAL);
   if (error instanceof DomainError) {
     const { status, code } = DOMAIN_STATUS[error.kind];
     return problemResponse({

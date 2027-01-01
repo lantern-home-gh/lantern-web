@@ -16,7 +16,8 @@ import { openPicture, type OpenedPicture } from "./source";
  * @param key - The media key.
  * @returns The picture, unopened: its ETag, and a way to answer a request for it.
  * @throws ForbiddenError for a principal that can't read the household; NotFoundError for a key that isn't one of
- *   a photo's renditions or a video's clip, a missing, deleted, hidden, or unprocessed photo, or a missing file.
+ *   a photo's renditions or a video's clip, a missing, deleted, hidden, or unprocessed photo, or a file missing that
+ *   Immich doesn't have either.
  */
 export async function openMedia(db: Db, principal: Principal, key: string): Promise<OpenedPicture> {
   authorize(principal, "household.read");
@@ -40,5 +41,5 @@ export async function openMedia(db: Db, principal: Principal, key: string): Prom
     throw new NotFoundError("There is no such picture.");
   }
   // Every check is made by now, so nobody who is refused ever makes Lantern open a file or ask another server.
-  return openPicture(photo, key);
+  return openPicture(db, photo, key);
 }

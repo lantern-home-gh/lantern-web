@@ -8,7 +8,7 @@
 import { UnavailableError } from "../../errors";
 import { sniffImage, type ImageType } from "../../images/sniff";
 import { BodyTooLargeError, readCappedBytes } from "../../net/read-body";
-import { failure, NoAnswerError } from "./failure";
+import { failure, NoAnswerError, NotImmichError } from "./failure";
 
 /** The largest still read: Immich's previews are a few hundred KB, and up to eight are held in memory at once. */
 export const MAX_STILL_BYTES = 15 * 1024 * 1024;
@@ -171,7 +171,7 @@ const STILL_TYPES = {
 
 /** A still, whole, with the type its first bytes show. */
 export interface LiveStill {
-  readonly bytes: Uint8Array;
+  readonly bytes: Uint8Array<ArrayBuffer>;
   readonly contentType: (typeof STILL_TYPES)[ImageType];
 }
 
@@ -415,7 +415,7 @@ export function liveCalls(send: LiveSend, gate: LiveGate): LiveCalls {
         if (declared !== null && declared !== bytes.byteLength) throw failure("immich_unreachable");
         // SVG and HTML, which can run scripts, and formats browsers may not draw, are none of these.
         const type = sniffImage(bytes);
-        if (type === null) throw failure("immich_bad_response");
+        if (type === null) throw unreadable(response);
         call.finish();
         return { bytes, contentType: STILL_TYPES[type] };
       } catch (error) {
@@ -487,6 +487,17 @@ function isEncoded(response: Response): boolean {
 }
 
 /**
+ * The error for an answer that isn't a picture or a clip.
+ *
+ * @param response - The answer.
+ * @returns NotImmichError for a web page, which Immich never sends for either.
+ */
+function unreadable(response: Response): UnavailableError {
+  const type = response.headers.get("content-type") ?? "";
+  return /^text\/html\b/i.test(type) ? new NotImmichError() : failure("immich_bad_response");
+}
+
+/**
  * Whether an answer says the range lies past the clip's end. A proxy says so with a 416. Immich itself turns that into
  * its own error, a 500 in 2.0 and a 404 in 3.3, and leaves the header that gives the clip's length.
  *
@@ -527,9 +538,7 @@ async function openedClip(
   const isVideo = /^(?:video\/|application\/octet-stream\b)/i.test(
     response.headers.get("content-type") ?? "",
   );
-  if (!isVideo || isEncoded(response) || response.body === null) {
-    throw failure("immich_bad_response");
-  }
+  if (!isVideo || isEncoded(response) || response.body === null) throw unreadable(response);
   const declared = declaredLength(response);
   if (response.status === 200) {
     if ((declared ?? 0) > MAX_CLIP_BYTES) throw failure("immich_bad_response");

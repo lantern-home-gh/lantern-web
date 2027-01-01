@@ -9,7 +9,7 @@ import { MAX_PHOTO_BYTES, Temporal, type ImmichErrorCode } from "@app/shared";
 import * as z from "zod";
 import { serviceFetch } from "../../net/guarded-fetch";
 import { BodyTooLargeError, decodeText, readCappedBytes } from "../../net/read-body";
-import { failure, NoAnswerError } from "./failure";
+import { failure, NoAnswerError, NotImmichError } from "./failure";
 import { liveCalls, MAX_CLIP_BYTES, sharedGate, type LiveCalls, type LiveGate } from "./live";
 
 export { MAX_CLIP_BYTES };
@@ -290,7 +290,7 @@ export function createImmichClient(
       if (response.status >= 300 && response.status < 400 && location !== null) {
         discard(response);
         const next = redirectTarget(location, url);
-        if (next === null || hop >= MAX_REDIRECTS) throw failure("immich_bad_response");
+        if (next === null || hop >= MAX_REDIRECTS) throw new NotImmichError();
         url = next;
         continue;
       }

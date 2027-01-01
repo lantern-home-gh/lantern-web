@@ -1,5 +1,5 @@
 // image-reports.test.ts: a household image that fails to load is reported once per reason, with the server's answer
-// as the reason, and nothing is asked or reported for other images, offline, or while reports are off (#2049).
+// as the reason, and nothing for other images, offline, while reports are off (#2049), or for the household's Immich.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -18,10 +18,12 @@ const photo = "/api/v1/media/0193a7c2-6e0b-7000-8000-000000000001.thumb.webp";
  * A server answering every address with one status.
  *
  * @param status - The status.
+ * @param code - The problem's code; without one the answer has no body.
  * @returns The fake fetch.
  */
-function answering(status: number) {
-  return vi.fn(() => Promise.resolve(new Response(null, { status })));
+function answering(status: number, code?: string) {
+  const body = code && JSON.stringify({ type: "about:blank", title: "Problem", status, code });
+  return vi.fn(() => Promise.resolve(new Response(body ?? null, { status })));
 }
 
 /**
@@ -47,6 +49,8 @@ describe("imageFailureOf", () => {
     expect(imageFailureOf(502)).toBe("server error");
     expect(imageFailureOf(206)).toBe("unreadable");
     expect(imageFailureOf(416)).toBe("other");
+    expect(imageFailureOf(502, "immich_bad_response")).toBe("unreadable");
+    expect(imageFailureOf(502, "immich_unreachable")).toBeNull();
   });
 });
 
@@ -83,6 +87,29 @@ describe("reportImageFailure", () => {
       "A household image failed to load: forbidden",
     ]);
     expect(late).toHaveBeenCalledTimes(3);
+  });
+
+  // Lantern can't mend the household's Immich, and must still hear of its own faults once Immich is back.
+  it("TEL-2: reports nothing for an Immich that's down, and goes on reporting other failures after", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      for (let i = 0; i < 10; i += 1) {
+        const down = answering(502, "immich_unreachable");
+        await reportImageFailure(photo, down);
+        await reportImageFailure(photo, down);
+        // The second picture of the same outage asks nothing.
+        expect(down).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(60_000);
+      }
+      await reportImageFailure(photo, answering(404, "immich_not_found"));
+      expect(reportError).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(60_000);
+      // A proxy's own 502 has no code of Lantern's.
+      await reportImageFailure(photo, answering(502));
+      expect(reportedMessages()).toEqual(["A household image failed to load: server error"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("TEL-2: asks nothing while reports are off, for other images, or when the server can't be reached", async () => {

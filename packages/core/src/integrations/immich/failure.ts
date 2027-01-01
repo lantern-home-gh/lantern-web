@@ -31,3 +31,15 @@ export class NoAnswerError extends UnavailableError {
     super(MESSAGES.immich_unreachable, "immich_unreachable");
   }
 }
+
+/**
+ * `immich_bad_response` because something other than Immich answered at its address, such as the sign-in page of a proxy
+ * in front of it: a redirect to another host, or a web page in a picture's place. Lantern can't mend that, unlike an
+ * answer of Immich's own that it can't read.
+ */
+export class NotImmichError extends UnavailableError {
+  /** Creates the error. */
+  constructor() {
+    super(MESSAGES.immich_bad_response, "immich_bad_response");
+  }
+}

@@ -1,16 +1,26 @@
-// source.ts: the one way to a photo's picture, wherever its row says it's kept: the ETag first, which needs nothing
-// opened, then the answer to send: whole, one range of it, or a range past its end.
+// source.ts: the one way to a photo's picture, wherever its row says it's kept, here or with Immich: the ETag first,
+// which needs nothing opened, then the answer to send: whole, one range of it, or a range past its end.
 
 // Whoever calls has already decided that the picture may be sent. A picture that isn't there is a NotFoundError (404),
-// and one whose server doesn't answer an UnavailableError (502), so a route never has headers for either.
+// and one whose server doesn't answer an UnavailableError (502), so a route never has headers for either. An Immich
+// photo is never written down here: each answer is Immich's own (docs/decisions/2164-immich-pictures-live.md).
 
+import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { parseMediaKey, type MediaFormat } from "@app/shared";
-import { NotFoundError } from "../errors";
+import type { Db } from "../db";
+import { NotFoundError, UnavailableError } from "../errors";
 import { resolvePhotoPath } from "../files/photos";
 import type { Photo } from "../generated/prisma/client";
+import { connectedClient, type ImmichDependencies } from "../immich/connection";
+import type { ImmichClient } from "../integrations/immich/client";
+import { failure, NotImmichError } from "../integrations/immich/failure";
+import { createLogger } from "../logger";
+import { recordServerError } from "../reports/outbox";
+
+const logger = createLogger("photos");
 
 /** The only types a stored file may be sent as, by format. */
 const CONTENT_TYPES: Readonly<Record<MediaFormat, string>> = {
@@ -19,8 +29,16 @@ const CONTENT_TYPES: Readonly<Record<MediaFormat, string>> = {
   mp4: "video/mp4",
 };
 
-/** What a photo's row says about where its picture is kept. */
-export type KeptPhoto = Pick<Photo, "storage">;
+/** What a photo's row says about where its picture is kept: the columns a query for one selects. */
+export const KEPT_PHOTO = {
+  storage: true,
+  source: true,
+  sourceRef: true,
+  sourceChecksum: true,
+} as const satisfies Partial<Record<keyof Photo, true>>;
+
+/** A row, as far as {@link KEPT_PHOTO} reads it. */
+export type KeptPhoto = Pick<Photo, keyof typeof KEPT_PHOTO>;
 
 /**
  * One byte range as a request asks for it, before the picture's size is known: from `start` to `end`, both included
@@ -29,10 +47,17 @@ export type KeptPhoto = Pick<Photo, "storage">;
 export type AskedRange =
   { readonly start: number; readonly end: number | null } | { readonly last: number };
 
-/** What to send of a picture. An object, so a picture kept elsewhere can be asked for with more than a range. */
+/** What to send of a picture, and to whom. */
 export interface PictureRequest {
   /** The range, or null for all of it. */
   readonly range: AskedRange | null;
+  /** Whether only the headers are wanted (a HEAD), which no other server is asked for. */
+  readonly head: boolean;
+  /**
+   * The browser's request. Aborting it closes another server's answer, which would otherwise stay open for good when
+   * the browser leaves before the body is read.
+   */
+  readonly signal: AbortSignal;
 }
 
 /** What to send for a picture: HTTP's own parts, since a clip kept elsewhere is answered in ranges by its server. */
@@ -44,18 +69,25 @@ export interface PictureAnswer {
    * server's own, which may name the file or set a cookie.
    */
   readonly headers: Readonly<Record<string, string>>;
-  /** The bytes; null for a 416. A stream that fails partway gives its reader an error, never an early end. */
+  /**
+   * The bytes; null for a 416, and for a HEAD about a picture kept elsewhere. A stream that fails partway gives its
+   * reader an error, never an early end, which a browser would keep as the whole picture.
+   */
   readonly body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer> | null;
 }
 
 /** A picture found, with nothing of it opened yet. */
 export interface OpenedPicture {
-  /** Changes when the picture does. Known before {@link answer}, so a 304 opens nothing. */
-  readonly etag: string;
+  /**
+   * Changes when the picture does. Known before {@link answer}, so a 304 opens nothing. Null when Lantern can't tell
+   * whether it changed, and then no browser may keep it.
+   */
+  readonly etag: string | null;
   /**
    * Answers a request for it.
    *
-   * @throws NotFoundError for a picture that turns out not to be there; UnavailableError when its server doesn't answer.
+   * @throws NotFoundError for a picture that turns out not to be there; UnavailableError when its server doesn't
+   *   answer; the request's own abort reason once the browser has left.
    */
   readonly answer: (request: PictureRequest) => Promise<PictureAnswer>;
 }
@@ -63,19 +95,38 @@ export interface OpenedPicture {
 /**
  * Finds a photo's picture where its row says it's kept.
  *
+ * Side effects: for a synced photo whose file is gone, {@link noteLostFile}. The answer may call Immich.
+ *
+ * @param db - The database client, for the connection to Immich.
  * @param photo - The photo's row.
  * @param key - The media key, one the row names.
+ * @param deps - What the Immich client depends on; tests replace it.
  * @returns The picture, unopened.
  * @throws NotFoundError for a malformed key or a missing file.
  */
-export async function openPicture(photo: KeptPhoto, key: string): Promise<OpenedPicture> {
-  // NOTE: nothing marks a photo `immich` or `linked` yet. A household that goes back to this version from a later one
-  // has photos that are, and their files stay for a release after they're marked, so those still show.
+export async function openPicture(
+  db: Db,
+  photo: KeptPhoto,
+  key: string,
+  deps: ImmichDependencies = {},
+): Promise<OpenedPicture> {
+  // NOTE: nothing marks a photo `linked` yet. A household that goes back to this version from a later one has photos
+  // that are, and their files stay for a release after they're marked, so those still show.
   switch (photo.storage) {
     case "local":
+    case "linked": {
+      const file = await openFile(key);
+      if (file !== null) return file;
+      // Only a sync that fetched the photo keeps a checksum, so Immich had this one. A demo photo, or an upload from
+      // before #653, is an `immich` row too, but its asset id is made up and no server should be asked about it.
+      if (photo.source !== "immich" || photo.sourceChecksum === null) {
+        throw new NotFoundError("The picture's file is missing.");
+      }
+      noteLostFile(db);
+      return openFromImmich(db, photo, key, deps);
+    }
     case "immich":
-    case "linked":
-      return openFile(key);
+      return openFromImmich(db, photo, key, deps);
   }
 }
 
@@ -83,42 +134,229 @@ export async function openPicture(photo: KeptPhoto, key: string): Promise<Opened
  * Finds a picture's file in the data directory.
  *
  * @param key - The media key.
- * @returns The picture, its file closed until the body is first read.
- * @throws NotFoundError for a malformed key or a missing file.
+ * @returns The picture, its file closed until the body is first read; null when there's no such file.
+ * @throws NotFoundError for a malformed key.
  */
-async function openFile(key: string): Promise<OpenedPicture> {
+async function openFile(key: string): Promise<OpenedPicture | null> {
   const parsed = parseMediaKey(key);
   if (parsed === null) throw new NotFoundError("There is no such picture.");
   const file = resolvePhotoPath(key);
   const info = await stat(file).catch(() => null);
-  if (!info?.isFile()) throw new NotFoundError("The picture's file is missing.");
+  if (!info?.isFile()) return null;
   const { size } = info;
-  const type = { "Content-Type": CONTENT_TYPES[parsed.format] };
   return {
     etag: `"${size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
-    answer: ({ range: asked }) => {
-      const range = asked === null ? null : rangeWithin(asked, size);
-      if (range === "unsatisfiable") {
-        const headers = { ...type, "Content-Range": `bytes */${String(size)}` };
-        return Promise.resolve({ status: 416, headers, body: null });
+    answer: ({ range }) =>
+      Promise.resolve(
+        // Streamed from the disk rather than read whole, since a clip may be 100 MB.
+        answerFrom(CONTENT_TYPES[parsed.format], size, range, (part) =>
+          onFirstRead(
+            () => Readable.toWeb(createReadStream(file, part)) as ReadableStream<Uint8Array>,
+          ),
+        ),
+      ),
+  };
+}
+
+/** The part of a picture sent: its first and last bytes' offsets, both included. */
+interface Part {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * The answer for a picture whose size and bytes are at hand.
+ *
+ * @param type - Its content type.
+ * @param size - Its size in bytes.
+ * @param asked - The range asked for, or null for all of it.
+ * @param read - Gives the bytes of a part, or all of them.
+ * @returns The answer.
+ */
+function answerFrom(
+  type: string,
+  size: number,
+  asked: AskedRange | null,
+  read: (part?: Part) => NonNullable<PictureAnswer["body"]>,
+): PictureAnswer {
+  const range = asked === null ? null : rangeWithin(asked, size);
+  if (range === "unsatisfiable") {
+    const headers = { "Content-Type": type, "Content-Range": `bytes */${String(size)}` };
+    return { status: 416, headers, body: null };
+  }
+  if (range === null) {
+    const headers = { "Content-Type": type, "Content-Length": String(size) };
+    return { status: 200, headers, body: read() };
+  }
+  return { status: 206, headers: partHeaders(type, range, size), body: read(range) };
+}
+
+/**
+ * A 206's headers.
+ *
+ * @param type - The picture's content type.
+ * @param part - The bytes sent.
+ * @param size - The whole picture's size.
+ * @returns The headers.
+ */
+function partHeaders(type: string, part: Part, size: number): Record<string, string> {
+  return {
+    "Content-Type": type,
+    "Content-Range": `bytes ${String(part.start)}-${String(part.end)}/${String(size)}`,
+    "Content-Length": String(part.end - part.start + 1),
+  };
+}
+
+/**
+ * A picture Immich has, asked for only once it's answered.
+ *
+ * @param db - The database client, for the connection.
+ * @param photo - The photo's row.
+ * @param key - The media key.
+ * @param deps - What the Immich client depends on.
+ * @returns The picture.
+ * @throws NotFoundError for a malformed key, or a row without an asset.
+ */
+function openFromImmich(
+  db: Db,
+  photo: KeptPhoto,
+  key: string,
+  deps: ImmichDependencies,
+): OpenedPicture {
+  const parsed = parseMediaKey(key);
+  const assetId = photo.sourceRef;
+  if (parsed === null || assetId === null) throw new NotFoundError("There is no such picture.");
+  // From the row, since a 304 mustn't wait for Immich: another asset or another file under the key changes it. Hashed,
+  // so a browser learns neither. It can't see a preview Immich made again, at a new size say: the photo is the same,
+  // and a device that kept the old one goes on showing it.
+  const hash = createHash("sha256")
+    .update(JSON.stringify([key, assetId, photo.sourceChecksum]))
+    .digest("hex")
+    .slice(0, 32);
+  // A clip has none: until Immich has made its encoding it plays the file as it was sent, and nothing in the row tells
+  // the two apart. A browser would join pieces of both, or keep one it can't play for a year.
+  const etag = parsed.rendition === "clip" ? null : `"immich-${hash}"`;
+  return {
+    etag,
+    answer: async (request) => {
+      try {
+        const client = await connectedClient(db, deps);
+        if (client === null) throw new NotFoundError("Immich isn't connected.");
+        // The type isn't known until Immich sends the picture, and a HEAD may go without it (RFC 9110, Section 9.3.2).
+        if (request.head) return { status: 200, headers: {}, body: null };
+        const answer = await (parsed.rendition === "clip"
+          ? clipFrom(client, assetId, request)
+          : stillFrom(client, assetId, parsed.rendition, request));
+        outage = null;
+        return answer;
+      } catch (error) {
+        if (error instanceof UnavailableError) throw toldFailure(error, parsed.id);
+        throw error;
       }
-      // Streamed from the disk rather than read whole, since a clip may be 100 MB.
-      const body = onFirstRead(
-        () =>
-          Readable.toWeb(createReadStream(file, range ?? undefined)) as ReadableStream<Uint8Array>,
-      );
-      if (range === null) {
-        const headers = { ...type, "Content-Length": String(size) };
-        return Promise.resolve({ status: 200, headers, body });
-      }
-      const headers = {
-        ...type,
-        "Content-Range": `bytes ${String(range.start)}-${String(range.end)}/${String(size)}`,
-        "Content-Length": String(range.end - range.start + 1),
-      };
-      return Promise.resolve({ status: 206, headers, body });
     },
   };
+}
+
+/**
+ * A still from Immich, already read whole, so one cut short is an error and never an answer.
+ *
+ * @param client - The Immich client.
+ * @param assetId - The asset.
+ * @param rendition - The size a screen asked for.
+ * @param request - The request.
+ * @returns The answer.
+ */
+async function stillFrom(
+  client: ImmichClient,
+  assetId: string,
+  rendition: "display" | "thumb",
+  request: PictureRequest,
+): Promise<PictureAnswer> {
+  const size = rendition === "display" ? "preview" : "thumbnail";
+  const { bytes, contentType } = await client.openStill(assetId, size, request.signal);
+  return answerFrom(contentType, bytes.byteLength, request.range, (part) =>
+    part === undefined ? bytes : bytes.subarray(part.start, part.end + 1),
+  );
+}
+
+/**
+ * A clip from Immich, streamed as it arrives.
+ *
+ * @param client - The Immich client.
+ * @param assetId - The asset.
+ * @param request - The request.
+ * @returns The answer. Its body holds one of the few places for clips until it's read, cancelled, or the request's
+ *   signal aborts.
+ */
+async function clipFrom(
+  client: ImmichClient,
+  assetId: string,
+  request: PictureRequest,
+): Promise<PictureAnswer> {
+  const clip = await client.openClip(assetId, request.range, request.signal);
+  const type = CONTENT_TYPES.mp4;
+  if (clip.status === 206) {
+    return { status: 206, headers: partHeaders(type, clip, clip.size), body: clip.body };
+  }
+  const headers: Record<string, string> = { "Content-Type": type };
+  if (clip.status === 416) {
+    if (clip.size !== null) headers["Content-Range"] = `bytes */${String(clip.size)}`;
+    return { status: 416, headers, body: null };
+  }
+  if (clip.size !== null) headers["Content-Length"] = String(clip.size);
+  return { status: 200, headers, body: clip.body };
+}
+
+/** Why Immich can't be asked for pictures now, as last logged; null once it has sent one. */
+let outage: string | null = null;
+
+/**
+ * The error for a picture Immich didn't give, each with Immich's code.
+ *
+ * Side effects: a warning in the log: once for an outage, which every picture on every screen runs into, and each time
+ * for a picture Lantern can't pass on. No error report: an outage is the household's own, and a screen that was sent
+ * nothing it can show reports that itself (image-reports.ts in the web app).
+ *
+ * @param cause - The client's error.
+ * @param photoId - The photo.
+ * @returns NotFoundError when Immich answered that it doesn't have the picture, or else the error itself. Something
+ *   else answering at Immich's address is an outage too: as a bad answer, every screen would report it as Lantern's.
+ */
+function toldFailure(cause: UnavailableError, photoId: string): NotFoundError | UnavailableError {
+  const error = cause instanceof NotImmichError ? failure("immich_unreachable") : cause;
+  const { code = null } = error;
+  if (code === "immich_unreachable" || code === "immich_unauthorized") {
+    if (outage !== code) logger.warn({ code }, "Immich can't be asked for pictures");
+    outage = code;
+    return error;
+  }
+  outage = null;
+  if (code === "immich_not_found") {
+    return new NotFoundError("Immich doesn't have this picture.", code);
+  }
+  logger.warn({ code, photoId }, "Immich sent a picture Lantern can't show");
+  return error;
+}
+
+let lostFileNoted = false;
+
+/**
+ * Notes that a synced photo's file is gone from the data directory. It shows from Immich all the same, which would
+ * hide a directory that loses files, or that this process can't read while the worker's sync can. Once per process,
+ * since a directory that's gone is every photo's.
+ *
+ * Side effects: a warning in the log, and a server error report while the household sends them.
+ *
+ * @param db - The database client.
+ */
+function noteLostFile(db: Db): void {
+  if (lostFileNoted) return;
+  lostFileNoted = true;
+  logger.warn("A synced photo's file is missing, so it's shown from Immich");
+  const error = new Error("A synced photo's file was missing as it was shown");
+  error.name = "MissingPhotoFiles";
+  // A report's pattern calls every parameter `:id`; the outbox drops any other without a word.
+  void recordServerError(() => db, error, "/api/v1/media/:id");
 }
 
 /**
@@ -129,10 +367,7 @@ async function openFile(key: string): Promise<OpenedPicture> {
  * @param size - The picture's size in bytes.
  * @returns Its first and last bytes' offsets, both included; `unsatisfiable` for a range wholly past the end (a 416).
  */
-export function rangeWithin(
-  asked: AskedRange,
-  size: number,
-): { readonly start: number; readonly end: number } | "unsatisfiable" {
+export function rangeWithin(asked: AskedRange, size: number): Part | "unsatisfiable" {
   if ("last" in asked) {
     if (asked.last === 0 || size === 0) return "unsatisfiable";
     return { start: Math.max(0, size - asked.last), end: size - 1 };
