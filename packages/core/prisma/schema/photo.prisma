@@ -71,6 +71,9 @@ model Photo {
   /// The checksum the source gave for the photo's file when it was last fetched (an Immich original's), to tell when
   /// the file is replaced.
   sourceChecksum     String?     @map("source_checksum") @db.VarChar(100)
+  /// Whether a person sent this photo to Lantern (an avatar, a recipe's photo, or a relative's), so its bytes count
+  /// toward a storage limit (HOST-1). Never for one Lantern fetched, or copied from the library.
+  uploaded           Boolean     @default(false)
   hidden             Boolean     @default(false)
   deletedAt          DateTime?   @map("deleted_at") @db.Timestamptz(3)
   createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)

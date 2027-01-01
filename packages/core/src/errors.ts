@@ -45,6 +45,17 @@ export class ConflictError extends DomainError {
 }
 
 /**
+ * A photo someone sent can't be kept: it would take the household's uploaded photos past their limit
+ * (storage/limit.ts). 409 `storage_full`.
+ */
+export class StorageFullError extends ConflictError {
+  /** Creates the error. */
+  constructor() {
+    super("There's no room for more uploaded photos.", "storage_full");
+  }
+}
+
+/**
  * A key pair kept sealed under `APP_SECRET_KEY` (the push or the link pair) can't be read with this one, as after a
  * restore under another key: 409 `keys_unreadable`. Nothing replaces it but an admin's reset in Settings, so putting
  * the old key back brings everything back until then (#1942).

@@ -10,6 +10,7 @@ import { removePhotoFiles, writePhotoFiles } from "../files/photos";
 import { uuidv7 } from "../ids";
 import { makeRenditions } from "../images/process";
 import { sniffImage } from "../images/sniff";
+import { assertRoom } from "../storage/limit";
 
 /** Why a photo couldn't be kept. */
 export type PhotoStoreFailure = "not_image" | "unreadable" | "disk_full" | "not_writable";
@@ -80,12 +81,15 @@ export function storeRecipePhoto(
  * @param options.source - `recipe`, `picture` for an uploaded avatar, which only `pictureFor` and a member read, or
  *   `link` for a link preview's (LST-13).
  * @param options.sourceRef - Where it came from (the image's address on its site), or null.
+ * @param options.uploaded - Whether a person sent it, so it counts toward the storage limit and is refused past it. Off
+ *   by default, for what Lantern fetches itself.
  * @param options.displaySize - The square the display rendition fits; 1600 px when not given.
  * @param options.render - For tests: makes the renditions.
- * @param options.env - The environment, for the photo directory.
+ * @param options.env - The environment, for the photo directory and the limit.
  * @returns The photo.
  * @throws PhotoStoreError: `not_image` for anything but JPEG, PNG, GIF, WebP, or AVIF (checked before any decoding);
  *   `unreadable` for a picture sharp refuses; `disk_full` or `not_writable` when the files can't be written.
+ *   StorageFullError for an upload past the storage limit.
  *
  * Side effects: writes `photos/<id>/` and a `photo` row; removes the files if the row fails.
  */
@@ -95,6 +99,7 @@ export async function storePhoto(
   options: {
     readonly source: "recipe" | "picture" | "link";
     readonly sourceRef?: string | null;
+    readonly uploaded?: boolean;
     readonly displaySize?: number;
     readonly render?: typeof makeRenditions;
     readonly env?: Readonly<Record<string, string | undefined>>;
@@ -144,18 +149,22 @@ export async function storePhoto(
     width: renditions.display.width,
     height: renditions.display.height,
   };
+  // For storage usage (PHO-6), as the Immich sync records it for each photo, and the limit.
+  const size = renditions.display.bytes.length + renditions.thumb.bytes.length;
+  const uploaded = options.uploaded ?? false;
   try {
-    await db.$transaction((tx) =>
-      tx.photo.create({
+    await db.$transaction(async (tx) => {
+      if (uploaded) await assertRoom(tx, size, options.env);
+      await tx.photo.create({
         data: {
           ...photo,
           source: options.source,
-          // For storage usage (PHO-6), as the Immich sync records it for each photo.
-          bytes: renditions.display.bytes.length + renditions.thumb.bytes.length,
+          bytes: size,
           sourceRef: options.sourceRef?.slice(0, 2048) ?? null,
+          uploaded,
         },
-      }),
-    );
+      });
+    });
   } catch (error) {
     await removePhotoFiles(id, options.env).catch(() => undefined);
     throw error;

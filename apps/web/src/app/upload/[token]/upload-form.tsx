@@ -26,7 +26,7 @@ type Stage =
 /** A photo that didn't go, and why in the page's words. */
 interface Failure {
   readonly name: string;
-  readonly reason: "too_large" | "unsupported" | "too_many" | "gone" | "failed";
+  readonly reason: "too_large" | "unsupported" | "too_many" | "no_room" | "gone" | "failed";
 }
 
 /**
@@ -40,6 +40,7 @@ function reasonOf(error: unknown): Failure["reason"] {
   if (code === "file_too_large") return "too_large";
   if (code === "unsupported_file") return "unsupported";
   if (code === "too_many_uploads") return "too_many";
+  if (code === "storage_full") return "no_room";
   if (error instanceof ApiError && error.problem.status === 404) return "gone";
   return "failed";
 }

@@ -18,6 +18,7 @@ export {
   ForbiddenError,
   KeysUnreadableError,
   NotFoundError,
+  StorageFullError,
   UnauthenticatedError,
   UnavailableError,
   ValidationFailedError,

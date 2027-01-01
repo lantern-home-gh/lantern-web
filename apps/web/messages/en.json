@@ -4195,6 +4195,7 @@
         "unsupported_file": "Lantern can't read that kind of file. Choose a JPEG, PNG, or WebP photo.",
         "unreadable_file": "That photo couldn't be read. Try another one.",
         "too_many_uploads": "That's a lot of photos for one hour. Try again later.",
+        "storage_full": "There's no room for more uploaded photos. An admin can see what photos take in Settings → Storage.",
         "failed": "The photo couldn't be uploaded. Check the connection and try again."
       }
     },
@@ -4402,6 +4403,7 @@
       "too_large": "{name} is larger than 25 MB.",
       "unsupported": "{name} isn't a photo Lantern can read.",
       "too_many": "{name} wasn't sent. That's a lot of photos for one hour, so try again later.",
+      "no_room": "{name} wasn't sent. The household has no room for more photos right now.",
       "gone": "{name} wasn't sent. This link no longer works.",
       "failed": "{name} didn't go through. Try again."
     }

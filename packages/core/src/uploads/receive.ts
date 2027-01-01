@@ -7,7 +7,7 @@
 import { nowInstant, type Temporal } from "@app/shared";
 import { recordAudit } from "../audit";
 import { publishChange } from "../changes/notify";
-import type { Db } from "../db";
+import type { Db, Tx } from "../db";
 import { fromInstant } from "../db/dates";
 import { AttemptLimiter } from "../devices/elevation";
 import { ConflictError, NotFoundError, ValidationFailedError } from "../errors";
@@ -16,8 +16,9 @@ import { sniffPhoto } from "../images/sniff";
 import { createLogger } from "../logger";
 import { BodyTooLargeError, readCappedBytes } from "../net/read-body";
 import { recordServerError } from "../reports/outbox";
+import { assertRoom, refuseIfFull } from "../storage/limit";
 import { APPROVE_UPLOAD_QUEUE, queueApproval, type SendApproval } from "./decide";
-import { uploadFile, writeUploadFile } from "./files";
+import { removeUploadFile, uploadFile, writeUploadFile } from "./files";
 import { liveUploadLink } from "./links";
 
 /** The largest photo a link takes. */
@@ -66,12 +67,13 @@ export async function uploadPage(
  * @param note - The relative's note, or null.
  * @param deps - For tests: the limiter, the environment, the queue's send, and the time.
  * @param deps.limiter - The hourly limit; the process's own by default.
- * @param deps.env - The environment, for APP_DATA_DIR.
+ * @param deps.env - The environment, for APP_DATA_DIR and the storage limit.
  * @param deps.send - Sends the approval's job; `sendJob` by default.
  * @param deps.now - The time.
  * @returns The upload's id.
  * @throws NotFoundError for a token that opens no live link; ConflictError `too_many_uploads` past 50 an hour;
- *   ValidationFailedError `file_too_large` past 25 MB or `unsupported_file` for anything but a photo Lantern reads.
+ *   StorageFullError past the household's storage limit (HOST-1), nothing kept; ValidationFailedError
+ *   `file_too_large` past 25 MB or `unsupported_file` for anything but a photo Lantern reads.
  */
 export async function receiveUpload(
   db: Db,
@@ -94,6 +96,7 @@ export async function receiveUpload(
       "too_many_uploads",
     );
   }
+  await refuseIfFull(db, deps.env);
   let bytes: Uint8Array;
   try {
     // Counted as it arrives, so a body past the limit stops there rather than filling memory.
@@ -114,7 +117,9 @@ export async function receiveUpload(
   // The file first, then the row: a row never points at a file that isn't there.
   await writeUploadFile(file.name, bytes, deps.env);
   const trimmed = note?.trim().slice(0, MAX_NOTE) ?? "";
-  const approved = await db.$transaction(async (tx) => {
+  const keep = async (tx: Tx): Promise<boolean> => {
+    // An original counts from the moment it waits, or a leaked link could fill the server without meeting the limit.
+    await assertRoom(tx, bytes.length, deps.env);
     // Read again as it's written: a photo takes a while to arrive, and an adult who switched approval off or revoked the
     // link meanwhile decides this one themselves.
     const { autoApprove, revokedAt } = await tx.uploadLink.update({
@@ -146,7 +151,19 @@ export async function receiveUpload(
     }
     await publishChange(tx, ["upload"], [id]);
     return approve;
-  });
+  };
+  let approved: boolean;
+  try {
+    approved = await db.$transaction(keep);
+  } catch (error) {
+    // Nothing else would ever remove a file no row names. But a connection lost as the row commits fails here too, with
+    // the photo waiting for an adult and this its only copy, so the file stays unless the row is known to be missing.
+    const row = await db.photoUpload
+      .findUnique({ where: { id }, select: { id: true } })
+      .catch(() => undefined);
+    if (row === null) await removeUploadFile(file.name, deps.env).catch(() => undefined);
+    throw error;
+  }
   if (approved) {
     try {
       await queueApproval(db, id, "internal", deps.send);

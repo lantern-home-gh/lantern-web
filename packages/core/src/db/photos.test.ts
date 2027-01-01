@@ -32,6 +32,7 @@ const row = (
   source: "immich",
   sourceRef: "asset-1",
   sourceChecksum: "sum",
+  uploaded: false,
   hidden: false,
   deletedAt: null,
   createdAt: new Date("2031-03-01T12:00:00Z"),

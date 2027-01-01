@@ -22,6 +22,8 @@ describe("pictureUploadFailure", () => {
       new ApiError({ type: "about:blank", title: "", status: 422, code });
     expect(pictureUploadFailure(refusal("unsupported_file"))).toBe("unsupported_file");
     expect(pictureUploadFailure(refusal("too_many_uploads"))).toBe("too_many_uploads");
+    // HOST-1: past the storage limit, trying again doesn't help, which `failed` would suggest.
+    expect(pictureUploadFailure(refusal("storage_full"))).toBe("storage_full");
     expect(pictureUploadFailure(refusal("forbidden"))).toBe("failed");
     expect(pictureUploadFailure(new TypeError("Failed to fetch"))).toBe("failed");
   });

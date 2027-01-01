@@ -26,6 +26,7 @@ export const PICTURE_UPLOAD_FAILURES = [
   "unsupported_file",
   "unreadable_file",
   "too_many_uploads",
+  "storage_full",
   "failed",
 ] as const;
 

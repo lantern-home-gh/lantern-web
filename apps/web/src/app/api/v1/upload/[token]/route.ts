@@ -37,8 +37,8 @@ export const GET = defineRoute<undefined, undefined, { token: string }>({
 
 /**
  * Keeps the photo sent as the body (201), whatever its Content-Type says, with the note in `x-upload-note`. Public;
- * 404 for a token that opens no live link; 409 `too_many_uploads` past 50 an hour for the link; 422 `file_too_large`
- * past 25 MB or `unsupported_file`. Side effects: as receiveUpload.
+ * 404 for a token that opens no live link; 409 `too_many_uploads` past 50 an hour for the link, or `storage_full` past
+ * the storage limit; 422 `file_too_large` past 25 MB or `unsupported_file`. Side effects: as receiveUpload.
  */
 export const POST = defineRoute<undefined, undefined, { token: string }>({
   method: "POST",

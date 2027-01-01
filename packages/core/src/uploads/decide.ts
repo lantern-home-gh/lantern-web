@@ -392,6 +392,9 @@ export async function runUploadApproval(
             id,
             source: "upload",
             sourceRef: uploadId,
+            // No check against the storage limit: the original was let in under it and stops counting in this same
+            // commit, and refusing would leave a full household only declining its relatives' photos.
+            uploaded: true,
             displayKey,
             thumbKey,
             status: "ready",

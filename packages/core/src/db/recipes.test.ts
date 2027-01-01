@@ -156,6 +156,7 @@ describe("toRecipePhoto", () => {
     source: "recipe" as const,
     sourceRef: null,
     sourceChecksum: null,
+    uploaded: false,
     hidden: false,
     deletedAt: null,
     createdAt: new Date("2032-01-01T00:00:00Z"),

@@ -19,6 +19,7 @@ import { uuidv7 } from "../ids";
 import type { makeRenditions } from "../images/process";
 import { BodyTooLargeError, readCappedBytes } from "../net/read-body";
 import type { Principal } from "../principal";
+import { refuseIfFull } from "../storage/limit";
 import { LIBRARY_SOURCES } from "./scope";
 import { PhotoStoreError, storePhoto, type StoredPhoto } from "./store";
 
@@ -39,7 +40,9 @@ const PICTURE_DISPLAY_SIZE = 1024;
  * new `picture` photo, so the copy outlives the photo leaving its albums and never shows in the library, the albums,
  * or the screensaver; a picture already copied is used as it is, so a write keeping its picture copies nothing. The
  * copy is made before the caller's own write, files first and then its row, as a recipe's photo is stored: a write
- * that then fails leaves a copy nothing uses, which the purge removes after a day. The caller authorizes first.
+ * that then fails leaves a copy nothing uses, which the purge removes after a day. A copy isn't an upload, even of a
+ * relative's photo, so it doesn't count toward the storage limit, which never stops the write. The caller authorizes
+ * first.
  *
  * Side effects: for a library photo, writes `photos/<new id>/` and inserts the `picture` row.
  *
@@ -145,7 +148,7 @@ export interface UploadDeps {
   readonly limiter?: AttemptLimiter;
   /** Makes the renditions. */
   readonly render?: typeof makeRenditions;
-  /** The environment, for the photo directory. */
+  /** The environment, for the photo directory and the storage limit. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** The time. */
   readonly now?: Temporal.Instant;
@@ -165,9 +168,10 @@ export interface UploadDeps {
  * @param options.displaySize - The square the display rendition fits; 1600 px when not given.
  * @param options.limitKey - The limiter's key: one count per login and kind of upload.
  * @returns The photo.
- * @throws ConflictError `too_many_uploads` past 20 an hour; ValidationFailedError `file_too_large` past 15 MB,
- *   `unsupported_file` for anything but JPEG, PNG, GIF, WebP, or AVIF (HEIC included: the web role has no HEIC
- *   decoder), or `unreadable_file` for a picture that can't be decoded.
+ * @throws ConflictError `too_many_uploads` past 20 an hour; StorageFullError past the household's storage limit (HOST-1),
+ *   nothing kept; ValidationFailedError `file_too_large` past 15 MB, `unsupported_file` for anything but JPEG, PNG,
+ *   GIF, WebP, or AVIF (HEIC included: the web role has no HEIC decoder), or `unreadable_file` for a picture that can't
+ *   be decoded.
  */
 export async function receivePhoto(
   db: Db,
@@ -184,6 +188,7 @@ export async function receivePhoto(
       "too_many_uploads",
     );
   }
+  await refuseIfFull(db, options.env);
   let bytes: Uint8Array;
   try {
     // Counted as it arrives, so a body past the limit stops there rather than filling memory.
@@ -195,6 +200,7 @@ export async function receivePhoto(
   try {
     return await storePhoto(db, bytes, {
       source: options.source,
+      uploaded: true,
       displaySize: options.displaySize,
       render: options.render,
       env: options.env,
