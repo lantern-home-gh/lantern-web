@@ -20,6 +20,7 @@ const ids = {
   sized: "0190f3a0-0000-7000-8000-000000000702",
   gone: "0190f3a0-0000-7000-8000-000000000703",
   failed: "0190f3a0-0000-7000-8000-000000000704",
+  elsewhere: "0190f3a0-0000-7000-8000-000000000705",
 };
 
 // A photo row, its keys made from its id.
@@ -56,6 +57,12 @@ beforeAll(async () => {
   await photo(ids.gone, null);
   // Failed to render: it has no files to size.
   await photo(ids.failed, null, "failed");
+  // Immich has it, so what it takes isn't taken here.
+  await photo(ids.elsewhere, null);
+  await db.photo.update({
+    where: { id: ids.elsewhere },
+    data: { source: "immich", sourceRef: "asset", storage: "immich" },
+  });
 });
 
 afterAll(async () => {
@@ -74,6 +81,7 @@ describe("backfillPhotoSizes", () => {
       // Files that aren't there take nothing, and aren't looked for again.
       [ids.gone]: 0,
       [ids.failed]: null,
+      [ids.elsewhere]: null,
     });
     expect(await backfillPhotoSizes(db, env)).toBe(0);
   });

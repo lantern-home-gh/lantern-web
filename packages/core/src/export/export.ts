@@ -394,14 +394,17 @@ export async function exportEverything(
     (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
     2,
   );
-  // A short video's clip goes with its poster's stills (PHO-7).
-  const files = data.photos.flatMap((photo) =>
-    [
-      photo.displayKey,
-      photo.thumbKey,
-      ...(photo.kind === "video" ? [mediaKey(photo.id, "clip", "mp4")] : []),
-    ].map((key) => ({ id: photo.id, key })),
-  );
+  // Only the pictures kept here: one Immich or a linked household has is theirs to export, and its row says where it
+  // is. A short video's clip goes with its poster's stills (PHO-7).
+  const files = data.photos
+    .filter((photo) => photo.storage === "local")
+    .flatMap((photo) =>
+      [
+        photo.displayKey,
+        photo.thumbKey,
+        ...(photo.kind === "video" ? [mediaKey(photo.id, "clip", "mp4")] : []),
+      ].map((key) => ({ id: photo.id, key })),
+    );
   const chunks = zipChunks(json, files);
   // Pulled, not pushed: the next file is read only as the download takes the last, so a slow client never makes the
   // server hold the whole archive in memory.

@@ -51,26 +51,14 @@ export const GET = defineRoute<undefined, undefined, Params>({
     if (request.headers.get("if-none-match") === media.etag) {
       return new Response(null, { status: 304, headers });
     }
-    headers.set("Content-Type", media.contentType);
     // A range of an older copy would splice two files together, so a changed file is sent whole (RFC 9110, 13.1.5).
     const ifRange = request.headers.get("if-range");
     const range =
       ifRange === null || ifRange === media.etag
-        ? parseByteRange(request.headers.get("range"), media.size)
+        ? parseByteRange(request.headers.get("range"))
         : null;
-    if (range === "unsatisfiable") {
-      headers.set("Content-Range", `bytes */${String(media.size)}`);
-      return new Response(null, { status: 416, headers });
-    }
-    if (range !== null) {
-      headers.set(
-        "Content-Range",
-        `bytes ${String(range.start)}-${String(range.end)}/${String(media.size)}`,
-      );
-      headers.set("Content-Length", String(range.end - range.start + 1));
-      return new Response(media.open(range), { status: 206, headers });
-    }
-    headers.set("Content-Length", String(media.size));
-    return new Response(media.open(), { headers });
+    const answer = await media.answer({ range });
+    for (const [name, value] of Object.entries(answer.headers)) headers.set(name, value);
+    return new Response(answer.body, { status: answer.status, headers });
   },
 });

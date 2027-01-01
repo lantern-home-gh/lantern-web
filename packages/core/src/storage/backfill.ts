@@ -9,8 +9,8 @@ import { resolvePhotoPath } from "../files/photos";
 const PAGE = 200;
 
 /**
- * Records the size of every ready, undeleted photo that has none, from its two renditions on disk. Run at each worker
- * start; once a photo has a size it is never read again, so later runs find nothing to do.
+ * Records the size of every ready, undeleted photo kept here that has none, from its two renditions on disk. Run at
+ * each worker start; once a photo has a size it is never read again, so later runs find nothing to do.
  *
  * A rendition that isn't there counts as nothing, since it takes nothing, and its photo still gets a size, so a photo
  * whose files are gone isn't read again at every start. Any other error (the data directory unreadable) stops the run
@@ -33,6 +33,8 @@ export async function backfillPhotoSizes(
     const rows = await db.photo.findMany({
       where: {
         status: "ready",
+        // One kept elsewhere has no files here, so it would be recorded as taking nothing.
+        storage: "local",
         deletedAt: null,
         bytes: null,
         ...(after === undefined ? {} : { id: { gt: after } }),

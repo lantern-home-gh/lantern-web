@@ -77,7 +77,12 @@ describe("seedDemo", { timeout: 30_000 }, () => {
     const recipes = await db.recipe.findMany({ include: { photo: true } });
     expect(recipes).toHaveLength(plan.recipes.length);
     for (const recipe of recipes) {
-      expect(recipe.photo).toMatchObject({ source: "recipe", width: 1600, height: 1200 });
+      expect(recipe.photo).toMatchObject({
+        source: "recipe",
+        storage: "local",
+        width: 1600,
+        height: 1200,
+      });
       for (const key of [recipe.photo?.displayKey ?? "", recipe.photo?.thumbKey ?? ""]) {
         expect((await stat(resolvePhotoPath(key))).size).toBeGreaterThan(0);
       }
@@ -93,6 +98,8 @@ describe("seedDemo", { timeout: 30_000 }, () => {
     for (const photo of library) {
       expect((await stat(resolvePhotoPath(photo.thumbKey))).size).toBeGreaterThan(0);
       expect(photo.sourceRef).not.toBeNull();
+      // Its file is the only copy, whatever its source says.
+      expect(photo.storage).toBe("local");
       expect(photo.albums.length).toBeGreaterThan(0);
     }
     const recent = new Date("2031-02-10T00:00:00Z");

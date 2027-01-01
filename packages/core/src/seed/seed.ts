@@ -537,6 +537,7 @@ export async function writeDemo(
         height: DEMO_PHOTO.display.height,
         bytes: photoIds.get(recipe.photoId),
         source: "recipe" as const,
+        storage: "local" as const,
       })),
     skipDuplicates: true,
   });
@@ -780,6 +781,8 @@ async function writeDemoLibrary(
         // As an earlier Immich sync would have left it (SET-3): photos-plan.ts says why.
         source: "immich" as const,
         sourceRef: photo.assetId,
+        // No Immich has these: the files written above are all there is of them.
+        storage: "local" as const,
         status: "ready" as const,
       })),
     skipDuplicates: true,

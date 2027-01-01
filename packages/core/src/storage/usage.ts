@@ -46,9 +46,9 @@ export async function statDisk(directory: string): Promise<DiskSpace> {
 }
 
 /**
- * How much disk Lantern uses. Photos are the ready ones neither deleted nor hidden, recipe photos among them, each
- * counted by the bytes its renditions take; a deleted photo's files stay until the purge, and only the disk's free space
- * shows them, while a hidden one's are deleted as it's hidden (#1209).
+ * How much disk Lantern uses. Photos are the ready ones kept here, neither deleted nor hidden, recipe photos among
+ * them, each counted by the bytes its renditions take; a deleted photo's files stay until the purge, and only the
+ * disk's free space shows them, while a hidden one's are deleted as it's hidden (#1209).
  *
  * @param db - The database.
  * @param principal - Admins only.
@@ -67,7 +67,7 @@ export async function getStorageUsage(
   const [photos, backups, disk, settings] = await Promise.all([
     db.photo.groupBy({
       by: ["source"],
-      where: { status: "ready", deletedAt: null, hidden: false },
+      where: { storage: "local", status: "ready", deletedAt: null, hidden: false },
       _count: { _all: true },
       _sum: { bytes: true },
       orderBy: { source: "asc" },

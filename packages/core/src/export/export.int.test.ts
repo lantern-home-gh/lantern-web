@@ -119,6 +119,7 @@ const EXPORTED: Readonly<Record<string, string>> = {
 const PHOTO = "0190f3a0-0000-7000-8000-0000000000aa";
 const GONE = "0190f3a0-0000-7000-8000-0000000000bb";
 const CLIP = "0190f3a0-0000-7000-8000-0000000000cc";
+const ELSEWHERE = "0190f3a0-0000-7000-8000-0000000000dd";
 
 beforeAll(async () => {
   // A recipe photo with its files, and one whose files are gone (a restore without the data directory).
@@ -156,6 +157,20 @@ beforeAll(async () => {
     { key: mediaKey(CLIP, "display", "webp"), bytes: Uint8Array.from([5]) },
     { key: mediaKey(CLIP, "thumb", "webp"), bytes: Uint8Array.from([6]) },
     { key: mediaKey(CLIP, "clip", "mp4"), bytes: Uint8Array.from([7, 8]) },
+  ]);
+  // One Immich keeps, with the file it had here not yet removed.
+  await db.photo.create({
+    data: {
+      id: ELSEWHERE,
+      displayKey: mediaKey(ELSEWHERE, "display", "webp"),
+      thumbKey: mediaKey(ELSEWHERE, "thumb", "webp"),
+      source: "immich",
+      sourceRef: "immich-photo",
+      storage: "immich",
+    },
+  });
+  await writePhotoFiles(ELSEWHERE, [
+    { key: mediaKey(ELSEWHERE, "display", "webp"), bytes: Uint8Array.from([9]) },
   ]);
   const auth = createAuth(db, {
     APP_BASE_URL: "http://localhost:3000",
@@ -461,7 +476,7 @@ describe("exportEverything", () => {
       `photos/${CLIP}/${mediaKey(CLIP, "thumb", "webp")}`,
     ]);
     // The test's photo's two files and the clip's three, and two for each of the demo's 6 recipe photos and 12 library
-    // photos.
+    // photos. The photo Immich keeps has only its row, which says so.
     expect(names.filter((name) => name.startsWith("photos/") && name !== "photos/")).toHaveLength(
       2 + 3 + 2 * 6 + 2 * 12,
     );
@@ -470,6 +485,9 @@ describe("exportEverything", () => {
     ]);
     expect((data.photos as { id: string }[]).map((photo) => photo.id)).toEqual(
       expect.arrayContaining([PHOTO, GONE]),
+    );
+    expect(data.photos).toContainEqual(
+      expect.objectContaining({ id: ELSEWHERE, storage: "immich", sourceRef: "immich-photo" }),
     );
     expect(data).toMatchObject({ format: "lantern-export", version: 1 });
     expect((data.household as { name: string }).name).toBe("The Rivera Family");

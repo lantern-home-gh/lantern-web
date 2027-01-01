@@ -64,6 +64,8 @@ model Link {
   albums        Album[]
   /// The calendars this household keeps of what the peer shares.
   calendars     Calendar[]
+  /// The photos shown here whose pictures the peer has.
+  photos        Photo[]
   /// When the peer was last heard from: a signed request from it that held, or a push to it that went through.
   lastContactAt DateTime?   @map("last_contact_at") @db.Timestamptz(3)
   /// When this household's signing key was replaced, because it couldn't be read after a restore under another

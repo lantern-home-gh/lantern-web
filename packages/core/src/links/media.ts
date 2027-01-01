@@ -6,7 +6,7 @@
 
 import type { Db } from "../db";
 import { NotFoundError } from "../errors";
-import { openPhotoFile, type OpenedMedia } from "../photos/media";
+import { openPicture, type OpenedPicture } from "../photos/source";
 
 /**
  * Opens a photo's display rendition for a linked household, only while it's in a live album shared with that link,
@@ -15,14 +15,14 @@ import { openPhotoFile, type OpenedMedia } from "../photos/media";
  * @param db - The database client.
  * @param linkId - This side's id for the link, from the verified request.
  * @param photoId - The photo, as a push named it.
- * @returns The file's type, size, and ETag, and a way to open it.
+ * @returns The picture, unopened: its ETag, and a way to answer a request for it.
  * @throws NotFoundError for a photo not shared with the link, hidden, deleted, unprocessed, or with its file missing.
  */
 export async function openSharedPhoto(
   db: Db,
   linkId: string,
   photoId: string,
-): Promise<OpenedMedia> {
+): Promise<OpenedPicture> {
   const photo = await db.photo.findFirst({
     where: {
       id: photoId,
@@ -31,8 +31,8 @@ export async function openSharedPhoto(
       deletedAt: null,
       albums: { some: { album: { deletedAt: null, linkShares: { some: { linkId } } } } },
     },
-    select: { displayKey: true },
+    select: { displayKey: true, storage: true },
   });
   if (photo === null) throw new NotFoundError("There is no such photo shared with this link.");
-  return openPhotoFile(photo.displayKey);
+  return openPicture(photo, photo.displayKey);
 }

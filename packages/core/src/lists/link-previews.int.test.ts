@@ -147,7 +147,8 @@ describe("LST-13: link previews", () => {
     expect(link?.image).toMatchObject({ width: 900, height: 473 });
     const key = link?.image?.url.split("/").at(-1) ?? "";
     expect((await stat(resolvePhotoPath(key))).isFile()).toBe(true);
-    expect((await openMedia(db, writer, key)).contentType).toBe("image/webp");
+    const answer = await (await openMedia(db, writer, key)).answer({ range: null });
+    expect(answer.headers["Content-Type"]).toBe("image/webp");
     await expect(
       openMedia(db, { kind: "user", userId: "u", memberId: "m", role: "contributor" }, key),
     ).rejects.toThrow("There is no such picture.");

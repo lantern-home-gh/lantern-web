@@ -1,5 +1,5 @@
-// photo.prisma: photos, recipe photos among them: one row per picture, its renditions on disk under
-// $APP_DATA_DIR/photos, keyed by the row's id.
+// photo.prisma: photos, recipe photos among them: one row per picture, with where its renditions are kept: on disk
+// under $APP_DATA_DIR/photos, keyed by the row's id, or with Immich or a linked household.
 
 // See docs/decisions/239-recipe-photos.md.
 
@@ -29,6 +29,18 @@ enum PhotoStatus {
   @@map("photo_status")
 }
 
+/// Where a photo's picture is now, whatever its `source`: an avatar can be a file here or a photo Immich has.
+enum PhotoStorage {
+  /// Files under $APP_DATA_DIR/photos, which may be the only copy there is.
+  local
+  /// Immich has it, under the asset id in `source_ref`.
+  immich
+  /// A linked household has it, under its own id for the photo in `source_ref`.
+  linked
+
+  @@map("photo_storage")
+}
+
 /// A still, or a short video from Immich (PHO-7), kept as its clip (`<id>.clip.mp4`) beside the two stills of its poster.
 enum PhotoKind {
   image
@@ -37,8 +49,8 @@ enum PhotoKind {
   @@map("photo_kind")
 }
 
-/// A picture. The files are named from the id (`<id>.display.webp`, `<id>.thumb.webp`), never from anything a user
-/// sent, so a key can't reach outside the photo directory.
+/// A picture. The files kept here are named from the id (`<id>.display.webp`, `<id>.thumb.webp`), never from anything a
+/// user sent, so a key can't reach outside the photo directory.
 model Photo {
   id                 String      @id @default(uuid(7)) @db.Uuid
   displayKey         String      @map("display_key") @db.VarChar(200)
@@ -65,14 +77,23 @@ model Photo {
   /// Where it stands in the library, newest first: when it was taken, or, without a date, when it was added.
   sortedAt           DateTime    @default(now()) @map("sorted_at") @db.Timestamptz(3)
   caption            String?     @db.VarChar(500)
+  /// Where it came from, never where it's kept: the demo's photos, and uploads from before #653, are `immich` with a
+  /// made-up `source_ref`, and their files are the only copy.
   source             PhotoSource
-  /// The source's own reference: an Immich asset id, or the recipe page's image address.
+  /// Where it's kept. CHECKed: `immich` and `linked` have a `source_ref`.
+  storage            PhotoStorage @default(local)
+  /// The link to the household that has a `linked` picture. CHECKed: only a deleted or failed photo may lack it, so
+  /// unlinking takes that household's photos out before it deletes the link, which sets this null.
+  linkId             String?     @map("link_id") @db.Uuid
+  link               Link?       @relation(fields: [linkId], references: [id], onDelete: SetNull)
+  /// The source's own reference: an Immich asset id, a linked household's id for the photo, or the recipe page's image
+  /// address.
   sourceRef          String?     @map("source_ref") @db.VarChar(2048)
   /// The checksum the source gave for the photo's file when it was last fetched (an Immich original's), to tell when
   /// the file is replaced.
   sourceChecksum     String?     @map("source_checksum") @db.VarChar(100)
   /// Whether a person sent this photo to Lantern (an avatar, a recipe's photo, or a relative's), so its bytes count
-  /// toward a storage limit (HOST-1). Never for one Lantern fetched, or copied from the library.
+  /// toward a storage limit (HOST-1) wherever they're kept. Never for one Lantern fetched, or copied from the library.
   uploaded           Boolean     @default(false)
   hidden             Boolean     @default(false)
   deletedAt          DateTime?   @map("deleted_at") @db.Timestamptz(3)

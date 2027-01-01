@@ -9,6 +9,7 @@ process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
 
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { createMediaTicket, getDb, sniffImage, storeRecipePhoto, writePhotoFiles } from "@app/core";
 import { mediaKey } from "@app/shared";
 import sharp from "sharp";
@@ -17,6 +18,10 @@ import { call, seedCalendar, type EventSeed } from "../../events/test-support";
 import { GET } from "./route";
 
 vi.mock("@/server/principal", () => import("../../events/test-support"));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, createReadStream: vi.fn(fs.createReadStream) };
+});
 
 let seed: EventSeed;
 const BYTES = Uint8Array.from([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
@@ -172,6 +177,27 @@ describe("GET /api/v1/media/:key", () => {
     expect(again.status).toBe(304);
     expect(again.headers.get("etag")).toBe(etag);
     expect(await again.text()).toBe("");
+  });
+
+  // Next.js answers a HEAD with this handler's headers and drops the body unread, so a file opened for it would stay
+  // open until the process stops.
+  it("PHO-2: opens no file for a HEAD, or for a browser whose copy is current", async () => {
+    vi.mocked(createReadStream).mockClear();
+    const key = mediaKey(ids.video, "clip", "mp4");
+    const ask = (headers: Record<string, string>) =>
+      call(GET, "HEAD", `/api/v1/media/${key}`, {
+        principal: seed.adult,
+        headers,
+        params: { key },
+      });
+    const whole = await ask({});
+    expect(whole.headers.get("content-length")).toBe("100");
+    expect((await ask({ Range: "bytes=10-19" })).headers.get("content-length")).toBe("10");
+    expect((await ask({ "If-None-Match": whole.headers.get("etag") ?? "" })).status).toBe(304);
+    expect(createReadStream).not.toHaveBeenCalled();
+    // The same answer's body still opens the file once someone reads it.
+    expect(new Uint8Array(await whole.arrayBuffer())).toEqual(CLIP);
+    expect(createReadStream).toHaveBeenCalledTimes(1);
   });
 
   it.each([

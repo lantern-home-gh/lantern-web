@@ -27,10 +27,11 @@ export const GET = defineRoute<undefined, undefined, Params>({
     const db = getDb();
     const { linkId } = await readLinkedRequest(db, request, linkKeyLookup(db));
     const media = await openSharedPhoto(db, linkId, params.id);
-    return new Response(media.open(), {
+    const answer = await media.answer({ range: null });
+    return new Response(answer.body, {
+      status: answer.status,
       headers: {
-        "Content-Type": media.contentType,
-        "Content-Length": String(media.size),
+        ...answer.headers,
         // Fetched once by a server, never by a browser, so nothing should keep it.
         "Cache-Control": "no-store",
         // SECURITY: the type comes from a fixed list; nosniff and a sandbox keep a crafted file inert.

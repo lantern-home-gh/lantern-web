@@ -2,7 +2,8 @@
 // rendition's size.
 
 export { listAlbums } from "./albums";
-export { openMedia, openPhotoFile, type ByteRange, type OpenedMedia } from "./media";
+export { openMedia } from "./media";
+export type { AskedRange, OpenedPicture, PictureAnswer, PictureRequest } from "./source";
 export { listPhotos, updatePhoto } from "./library";
 export {
   DEFAULT_DISPLAY_SIZE,

@@ -45,7 +45,12 @@ beforeAll(async () => {
   const photo = (
     source: "immich" | "recipe",
     bytes: number | null,
-    extra: { status?: "failed"; deleted?: boolean; hidden?: boolean } = {},
+    extra: {
+      status?: "failed";
+      deleted?: boolean;
+      hidden?: boolean;
+      storage?: "immich";
+    } = {},
   ) => {
     n += 1;
     const id = `0190f3a0-0000-7000-8000-0000000006${String(n).padStart(2, "0")}`;
@@ -53,6 +58,8 @@ beforeAll(async () => {
       data: {
         id,
         source,
+        sourceRef: `asset-${String(n)}`,
+        storage: extra.storage ?? "local",
         bytes,
         status: extra.status ?? "ready",
         hidden: extra.hidden ?? false,
@@ -69,6 +76,8 @@ beforeAll(async () => {
   await photo("immich", 9000, { deleted: true });
   await photo("immich", null, { status: "failed" });
   await photo("immich", 7000, { hidden: true });
+  // One Immich keeps takes nothing here, whatever size its row still has from when its file was here.
+  await photo("immich", 5000, { storage: "immich" });
   await photo("recipe", 300);
   // A recipe photo stored before sizes were recorded counts, with nothing for its size until the worker's next start
   // reads its files (backfill.ts).

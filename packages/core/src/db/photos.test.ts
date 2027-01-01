@@ -32,6 +32,8 @@ const row = (
   source: "immich",
   sourceRef: "asset-1",
   sourceChecksum: "sum",
+  storage: "local",
+  linkId: null,
   uploaded: false,
   hidden: false,
   deletedAt: null,
