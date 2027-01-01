@@ -147,6 +147,7 @@ export * from "./recap";
 export * from "./reminders";
 export * from "./purge";
 export { checkBucket } from "./files/bucket-check";
+export { moveUploads } from "./files/move-to-bucket";
 export {
   photoDirectory,
   removePhotoFiles,
@@ -223,7 +224,7 @@ export {
 } from "./updates/updates";
 export { seedDemo, seedDemoIfEmpty, type SeedOptions, type SeedResult } from "./seed/seed";
 export { DEMO_ADMIN_EMAIL, DEMO_TIME_ZONE, demoPlan, type DemoPlan } from "./seed/plan";
-export { RESET_DEMO_QUEUE, resetToDemo, type ResetRequester } from "./seed/reset";
+export { RESET_DEMO_QUEUE, bucketToReset, resetToDemo, type ResetRequester } from "./seed/reset";
 export { sendJob } from "./jobs/queue";
 export {
   NIGHTLY_HOUR,

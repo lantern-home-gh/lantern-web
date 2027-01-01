@@ -8,6 +8,8 @@ import { statfs } from "node:fs/promises";
 import type { StorageLimit, StorageUsage } from "@app/shared";
 import { backupDirectory, listBackups } from "../backups/backups";
 import type { Db } from "../db";
+import { getBucket } from "../files/bucket-store";
+import { moveStatus } from "../files/move-to-bucket";
 import { getHouseholdSettings } from "../household/household";
 import { authorize } from "../permissions";
 import type { Principal } from "../principal";
@@ -27,7 +29,7 @@ export type StatDisk = (directory: string) => Promise<DiskSpace>;
 
 /** Where to look, and how. */
 export interface StorageUsageOptions {
-  /** The environment, for APP_DATA_DIR, APP_PLAN, and APP_STORAGE_LIMIT_MB; the process's own by default. */
+  /** The environment, for APP_DATA_DIR, APP_PLAN, APP_STORAGE_LIMIT_MB, and APP_S3_*; the process's own by default. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Reads the disk; `statfs` by default. */
   readonly statDisk?: StatDisk;
@@ -76,7 +78,8 @@ function limitUsage(
  * @param principal - Admins only.
  * @param options - The environment and the disk reader.
  * @returns The photos by source, the backups, the disk (null when it can't be read, or isn't the household's),
- *   the limit where there is one, and whether either is past the household's threshold.
+ *   the limit where there is one, whether either is past the household's threshold, and how the move to the storage
+ *   bucket stands where one is set.
  * @throws ForbiddenError for anyone but an admin; Error when APP_STORAGE_LIMIT_MB isn't a size.
  */
 export async function getStorageUsage(
@@ -89,7 +92,7 @@ export async function getStorageUsage(
   const limitBytes = storageLimit(env);
   // Any plan, a mistyped one too, as storageLimit reads it.
   const hosted = (env.APP_PLAN ?? "") !== "";
-  const [photos, backups, disk, settings, uploads] = await Promise.all([
+  const [photos, backups, disk, settings, uploads, move] = await Promise.all([
     db.photo.groupBy({
       by: ["source"],
       where: {
@@ -107,6 +110,7 @@ export async function getStorageUsage(
     hosted ? null : (options.statDisk ?? statDisk)(env.APP_DATA_DIR ?? "/data").catch(() => null),
     getHouseholdSettings(db),
     limitBytes === null ? null : uploadedPhotos(db),
+    getBucket(env) === null ? null : moveStatus(db),
   ]);
   const usedPercent =
     disk === null || disk.totalBytes <= 0
@@ -134,6 +138,15 @@ export async function getStorageUsage(
     ...(limitBytes === null || uploads === null
       ? {}
       : { limit: limitUsage(limitBytes, uploads, settings.storageWarningPercent) }),
+    ...(move === null
+      ? {}
+      : {
+          bucket: {
+            waiting: move.waiting,
+            // The reasons name the server's own settings, which a hosted household has no way to change.
+            error: move.error === null ? null : hosted ? "move_failed" : move.error,
+          },
+        }),
     warningPercent: settings.storageWarningPercent,
     warning: usedPercent !== null && usedPercent >= settings.storageWarningPercent,
   };

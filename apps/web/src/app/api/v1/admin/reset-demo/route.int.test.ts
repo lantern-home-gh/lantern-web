@@ -8,8 +8,10 @@ process.env.APP_BASE_URL = "http://localhost:3000";
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
 
 import { RESET_DEMO_QUEUE, getDb } from "@app/core";
-import { resetDemoResponseSchema } from "@app/shared";
+import { nowInstant, resetDemoResponseSchema } from "@app/shared";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { bucketEnv } from "../../../../../../../../packages/core/src/files/test-support";
+import { serveFakeS3 } from "../../../../../../../../packages/core/src/integrations/s3/test-support";
 import { POST } from "./route";
 import { call, seedHousehold, type Seed } from "../../members/test-support";
 
@@ -70,5 +72,25 @@ describe("POST /api/v1/admin/reset-demo", () => {
         data: { requestedBy: { userId: "user-jo", memberId: seed.ids.admin } },
       },
     ]);
+  });
+
+  it("PHO-2: says why, and queues nothing, when the storage bucket is another household's", async () => {
+    process.env.APP_ENV = "local";
+    const fake = await serveFakeS3();
+    for (const [name, value] of Object.entries(bucketEnv(fake.settings))) vi.stubEnv(name, value);
+    try {
+      fake.objects.set("home/lantern-household", {
+        bytes: new TextEncoder().encode("0190f3a0-1234-7abc-8def-0123456789ab"),
+        contentType: "text/plain",
+        lastModified: nowInstant(),
+      });
+      const refused = await call(POST, "POST", path, { principal: seed.admin });
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: "bucket_other_household" });
+      expect(queued).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      await fake.close();
+    }
   });
 });

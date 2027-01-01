@@ -3526,7 +3526,10 @@ function ScreensaverFieldsSample() {
   );
 }
 
-/** Settings → Storage (PHO-6): a disk past its threshold with the top bar's notice, and one with room and no photos. */
+/**
+ * Settings → Storage (PHO-6): a disk past its threshold with the top bar's notice, one with room and no photos, and a
+ * hosted household's limit, the last two with a storage bucket.
+ */
 function StorageSample() {
   const full: StorageUsage = {
     photos: [
@@ -3565,9 +3568,9 @@ function StorageSample() {
     <div className="flex w-full max-w-lg flex-col gap-6">
       <StorageNotice text="Disk 90% full" onOpen={() => undefined} />
       <StorageUsageView usage={full} />
-      <StorageUsageView usage={roomy} />
+      <StorageUsageView usage={{ ...roomy, bucket: { waiting: 0, error: null } }} />
       <StorageNotice text="Photo storage 96% full" onOpen={() => undefined} />
-      <StorageUsageView usage={hosted} />
+      <StorageUsageView usage={{ ...hosted, bucket: { waiting: 3, error: "s3_unreachable" } }} />
       <StorageUsageView
         usage={hosted}
         libraryOff={

@@ -2,18 +2,21 @@
 
 // Outside production it empties every app table, logins and sessions included, and the stored files, and seeds again
 // with a new random admin password that signs in while the old one no longer does; it is audited; in production it
-// refuses before touching anything.
+// refuses before touching anything, and so it does when the storage bucket isn't this household's.
 
 import { readdir } from "node:fs/promises";
-import { Temporal, mediaKey } from "@app/shared";
+import { Temporal, mediaKey, nowInstant } from "@app/shared";
 import pino from "pino";
 import { afterAll, describe, expect, it } from "vitest";
 import { importFileName, readImportFile, writeImportFile } from "../ai/files";
 import { createAuth } from "../auth/auth";
 import { getDb } from "../db";
 import { NotFoundError } from "../errors";
-import { demoPlan } from "./plan";
+import { DEMO_HOUSEHOLD, demoPlan } from "./plan";
+import { BucketMarkerError } from "../files/bucket-marker";
 import { photoDirectory, writePhotoFiles } from "../files/photos";
+import { bucketEnv } from "../files/test-support";
+import { serveFakeS3 } from "../integrations/s3/test-support";
 import { readUploadFile, writeUploadFile } from "../uploads/files";
 import { resetToDemo } from "./reset";
 import { seedDemo, type SeedResult } from "./seed";
@@ -115,5 +118,64 @@ describe("resetToDemo", { timeout: 30_000 }, () => {
     expect(await db.photo.count({ where: { storage: { not: "local" } } })).toBe(0);
     expect(await readUploadFile({ file: upload, storage: "local" })).toBeNull();
     expect(await readImportFile(importFile)).toBeNull();
+  });
+
+  it("PHO-2: empties its own bucket, never another household's, and seeds though it goes down midway", async () => {
+    const fake = await serveFakeS3();
+    try {
+      const env = { ...process.env, APP_ENV: "dev", ...bucketEnv(fake.settings) };
+      const reset = () =>
+        resetToDemo(db, { env, auth, today: TODAY, logger, requestedBy }).then(
+          () => null,
+          (error: unknown) => error,
+        );
+      const put = (key: string, text: string) =>
+        fake.objects.set(`home/${key}`, {
+          bytes: new TextEncoder().encode(text),
+          contentType: "text/plain",
+          lastModified: nowInstant(),
+        });
+      const marker = () =>
+        new TextDecoder().decode(fake.objects.get("home/lantern-household")?.bytes);
+      // A household of its own, as one that was set up rather than seeded.
+      const own = "0190f3a0-0000-7000-8000-00000000000a";
+      await db.household.updateMany({ data: { id: own, name: "Garcia" } });
+      const files = ["photos/a/a.webp", "uploads/b.jpg"];
+      for (const file of files) put(file, file);
+
+      // Without a mark nothing in there is Lantern's.
+      expect(await reset()).toBeNull();
+      expect([...fake.objects.keys()].sort()).toEqual(files.map((file) => `home/${file}`));
+      await db.household.updateMany({ data: { id: own, name: "Garcia" } });
+
+      put("lantern-household", "0190f3a0-0000-7000-8000-00000000000b");
+      expect(await reset()).toBeInstanceOf(BucketMarkerError);
+      put("lantern-household", "scribble");
+      expect(await reset()).toBeInstanceOf(BucketMarkerError);
+      fake.before = ({ method }) =>
+        method === "GET" ? { status: 403, code: "AccessDenied" } : null;
+      expect(await reset()).toMatchObject({ code: "s3_unauthorized" });
+      fake.before = null;
+      expect(await db.household.findFirstOrThrow()).toMatchObject({ id: own, name: "Garcia" });
+      expect(files.every((file) => fake.objects.has(`home/${file}`))).toBe(true);
+
+      put("lantern-household", own);
+      expect(await reset()).toBeNull();
+      expect(marker()).toBe(DEMO_HOUSEHOLD);
+      expect((await db.household.findFirstOrThrow()).id).toBe(DEMO_HOUSEHOLD);
+      expect([...fake.objects.keys()].sort()).toEqual([
+        ...files.map((file) => `deleted/home/${file}`),
+        "home/lantern-household",
+      ]);
+
+      put("photos/c/c.webp", "c");
+      fake.before = ({ method, url }) =>
+        method === "PUT" && url.includes("deleted") ? { status: 403, code: "AccessDenied" } : null;
+      expect(await reset()).toBeNull();
+      expect(fake.objects.has("home/photos/c/c.webp")).toBe(true);
+      expect(await db.household.count()).toBe(1);
+    } finally {
+      await fake.close();
+    }
   });
 });

@@ -12,6 +12,7 @@ import { getDb } from "../db";
 import { ForbiddenError } from "../errors";
 import { uuidv7 } from "../ids";
 import type { Principal } from "../principal";
+import { bucketEnv } from "../files/test-support";
 import { getStorageUsage, type DiskSpace } from "./usage";
 
 const db = getDb();
@@ -232,5 +233,24 @@ describe("getStorageUsage", () => {
       warning: false,
       limit: { totalBytes: 100_000_000, usedBytes: 700_000_000, usedPercent: 100, warning: true },
     });
+  });
+
+  it("PHO-2: says how many uploads wait for the bucket and why, and nothing without one", async () => {
+    const s3 = { region: "", prefix: "", accessKeyId: "id", secretAccessKey: "secret" };
+    const bucket = bucketEnv({ ...s3, endpoint: "https://s3.example.com", bucket: "photos" });
+    const usage = async (more: Record<string, string>) =>
+      (await getStorageUsage(db, admin, { env: { ...env, ...more }, statDisk: disk(900) })).bucket;
+    expect(await usage({})).toBeUndefined();
+    expect(await usage(bucket)).toEqual({ waiting: 6, error: null });
+    await db.bucketMove.create({ data: { errorCode: "s3_unauthorized" } });
+    expect(await usage(bucket)).toEqual({ waiting: 6, error: "s3_unauthorized" });
+    // The reason names settings that aren't a hosted household's.
+    expect(await usage({ ...bucket, APP_PLAN: "free" })).toEqual({
+      waiting: 6,
+      error: "move_failed",
+    });
+    await db.photo.updateMany({ where: { uploaded: true }, data: { storage: "bucket" } });
+    await db.photoUpload.updateMany({ data: { storage: "bucket" } });
+    expect(await usage(bucket)).toEqual({ waiting: 0, error: null });
   });
 });

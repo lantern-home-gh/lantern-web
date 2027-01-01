@@ -39,6 +39,7 @@ export type Failure =
   | "commonPassword"
   | "pinNotAllowed"
   | "keysUnreadable"
+  | "bucketNotOurs"
   | "invalid"
   | "unavailable";
 
@@ -63,6 +64,9 @@ export function failureOf(error: unknown): Failure {
       return "pinNotAllowed";
     case "keys_unreadable":
       return "keysUnreadable";
+    case "bucket_other_household":
+    case "bucket_marker_unreadable":
+      return "bucketNotOurs";
     default:
       // Any other refusal is the request's, not the server being out of reach: a 404 is a code or member that's gone,
       // which once read as "can't reach the server" (#1337). Only a 5xx, or no answer at all, is unavailable.

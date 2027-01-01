@@ -8,6 +8,7 @@ import { approveUploadJob } from "./approve-upload";
 import { fetchLinkPreviewsJob } from "./fetch-link-previews";
 import { checkNewProductsJob, findProductDuplicatesJob } from "./find-product-duplicates";
 import type { JobDefinition } from "./job";
+import { moveUploadsJob } from "./move-uploads";
 import { purgeDeletedJob } from "./purge-deleted";
 import { purgeIdempotencyKeysJob } from "./purge-idempotency-keys";
 import { refreshWeatherJob } from "./refresh-weather";
@@ -46,6 +47,7 @@ export const jobs: readonly JobDefinition[] = [
   findProductDuplicatesJob,
   checkNewProductsJob,
   approveUploadJob,
+  moveUploadsJob,
   addBudgetRepeatsJob,
   sendReportsJob,
 ];

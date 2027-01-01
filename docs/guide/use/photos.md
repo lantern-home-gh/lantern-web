@@ -46,7 +46,7 @@ To bring in short videos too, turn on **Short videos**. Videos of 30 seconds or 
 
 A video shows a play badge and its length, and plays when you open it.
 
-**Hide a photo for good:** adults can open a photo, choose **Hide**, then **Hide** again. It leaves every screen, and it can't come back in Lantern. If Lantern has a copy of it, the copy is deleted. Nothing changes in Immich.
+**Hide a photo for good:** adults can open a photo, choose **Hide**, then **Hide** again. It leaves every screen, and it can't come back in Lantern. If Lantern has a copy of it, the copy is deleted, after 30 days if it's [in a storage bucket](../backups.md#keep-uploaded-photos-in-a-storage-bucket). Nothing changes in Immich.
 
 Home's **Photos** card plays recent photos as a slideshow ([Home](home.md)). The wall display's screensaver shows the albums its settings choose ([Using a wall display](displays.md#the-screensaver)).
 

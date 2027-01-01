@@ -314,14 +314,14 @@ describe("failures", () => {
 
 describe("limits", () => {
   it("gives up on a silent service, and fails the next calls at once for a while", async () => {
-    const client = clientWith({ answerMs: 50, pauseMs: 300 });
+    const client = clientWith({ answerMs: 250, pauseMs: 500 });
     fake.failures.push("silence");
     expect((await errorOf(client.get(KEY))).message).toContain("(no answer in time)");
     // Once, since a second try would double the wait.
     expect(fake.requests).toHaveLength(1);
     expect((await errorOf(client.get(KEY))).code).toBe("s3_unreachable");
     expect(fake.requests).toHaveLength(1);
-    await sleep(350);
+    await sleep(550);
     expect(await client.get(KEY)).toBeNull();
   });
 

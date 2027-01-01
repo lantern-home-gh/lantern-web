@@ -76,6 +76,11 @@ Skip this if you're restoring on the same computer and the photos are fine.
 
 A photo whose file is missing shows as a blank square, and nothing else breaks. Photos from Immich aren't affected, because Lantern shows them from Immich.
 
+**If you keep uploaded photos in a storage bucket,** they aren't in the `photos` folder, and they don't need to be. With the old `.env` file, Lantern finds them in the bucket again, on a new computer too. Two things to know:
+
+- A photo deleted after the backup was made comes back as a blank square. Within 30 days you can still get it back: in the bucket, move its folder from `deleted/photos` to `photos`.
+- A photo uploaded after the backup was made is still in the bucket, but the restored Lantern doesn't know about it. Download it from there and upload it again.
+
 ## Start Lantern
 
 9. Start it:

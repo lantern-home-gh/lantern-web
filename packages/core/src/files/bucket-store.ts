@@ -9,7 +9,7 @@ import { createS3Client, type S3Client } from "../integrations/s3/client";
 import { S3Error } from "../integrations/s3/failure";
 import { createLogger } from "../logger";
 import { Places } from "../net/places";
-import type { FileStore, ReadOptions, StoredFolder, StoredName } from "./store";
+import type { FileBody, FileStore, ReadOptions, StoredFolder, StoredName } from "./store";
 
 const logger = createLogger("files");
 
@@ -178,6 +178,22 @@ export interface Bucket {
   readonly store: FileStore;
 }
 
+/**
+ * Clears this install's photos out of its bucket, for a reset to demo. They're kept aside under `deleted/` as any removed
+ * photo is, so one reset by mistake can be put back. The caller has checked that the bucket is this household's.
+ *
+ * @param bucket - The bucket.
+ * @throws PhotosUnreachableError when it can't be done; what had gone by then is gone.
+ *
+ * Side effects: moves every object under `photos/` and `uploads/`.
+ */
+export async function emptyBucket(bucket: Bucket): Promise<void> {
+  // Whole areas, which no other caller can name (store.ts).
+  for (const area of ["photos/", "uploads/"] as StoredFolder[]) {
+    await bucket.store.remove(area);
+  }
+}
+
 /** The bucket's key on `globalThis`. `Symbol.for` gives every copy of this module the same symbol. */
 const SHARED_BUCKET = Symbol.for("@app/core/bucket");
 
@@ -229,6 +245,41 @@ export const UNSET_BUCKET: FileStore = {
 };
 
 /**
+ * A body that's taken from somewhere else if its file turns out to be gone as it's opened.
+ *
+ * @param body - The file's.
+ * @param instead - Gives the other body, of the same bytes, or null when there's none.
+ * @returns The stream, which opens nothing before it's read. Any other error, or one partway, goes on to its reader.
+ */
+function orElse(
+  body: FileBody,
+  instead: () => Promise<FileBody | null>,
+): ReadableStream<Uint8Array> {
+  const readerOf = (from: FileBody): ReadableStreamDefaultReader<Uint8Array> =>
+    (from instanceof Uint8Array ? new Blob([from]).stream() : from).getReader();
+  let reader = readerOf(body);
+  let begun = false;
+  return new ReadableStream<Uint8Array>(
+    {
+      pull: async (controller) => {
+        const next = await reader.read().catch(async (error: unknown) => {
+          const isGone = !begun && (error as NodeJS.ErrnoException).code === "ENOENT";
+          const other = isGone ? await instead() : null;
+          if (other === null) throw error;
+          reader = readerOf(other);
+          return reader.read();
+        });
+        begun = true;
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+/**
  * Two places a photo's files can be, as one store: the disk, and the bucket for what the disk hasn't got.
  *
  * The disk is asked first wherever the row says the files are. It costs next to nothing, a name's bytes are the same in
@@ -248,7 +299,17 @@ export function diskOrBucket(disk: FileStore, bucket: FileStore): FileStore {
   return {
     write: (name, bytes) => disk.write(name, bytes),
     stat: async (name) => (await disk.stat(name)) ?? bucket.stat(name),
-    read: async (name, options) => (await disk.read(name, options)) ?? bucket.read(name, options),
+    read: async (name, options) => {
+      const read = await disk.read(name, options);
+      if (read === null) return bucket.read(name, options);
+      if (read.status === 416) return read;
+      // The move may delete the file between its size and its first byte, for which the disk opens it.
+      const instead = async () => {
+        const moved = await bucket.read(name, options);
+        return moved === null || moved.status === 416 ? null : moved.body;
+      };
+      return { ...read, body: orElse(read.body, instead) };
+    },
     readWhole: async (name) => (await disk.readWhole(name)) ?? bucket.readWhole(name),
     remove: (target) => inBoth((store) => store.remove(target)),
     discard: (target) => inBoth((store) => store.discard(target)),

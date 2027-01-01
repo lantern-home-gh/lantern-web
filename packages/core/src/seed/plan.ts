@@ -353,6 +353,9 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
+/** The demo household's id, the same in every demo. */
+export const DEMO_HOUSEHOLD = demoId(0, 1);
+
 const ALEX = demoId(1, 1);
 const SAM = demoId(1, 2);
 const MAYA = demoId(1, 3);
@@ -636,7 +639,7 @@ export function demoPlan(
 
   return withProducts({
     household: {
-      id: demoId(0, 1),
+      id: DEMO_HOUSEHOLD,
       name: "The Rivera Family",
       timezone: zone,
       locale: "en-US",

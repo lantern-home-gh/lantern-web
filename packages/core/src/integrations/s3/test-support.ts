@@ -47,6 +47,10 @@ export interface FakeS3 {
   pageSize: number;
   /** Failures for the next requests, the first for the next one; null answers it. */
   readonly failures: (FakeFailure | null)[];
+  /** Runs as each request arrives, before it changes anything: for what happens meanwhile, and for failures by key. */
+  before: ((request: FakeRequest) => Promise<FakeFailure | null> | FakeFailure | null) | null;
+  /** Whether it encrypts as AWS does with KMS, so that an ETag isn't the object's MD5. */
+  encrypts: boolean;
   /** Stops the server, closing what's open. */
   close(): Promise<void>;
 }
@@ -66,28 +70,32 @@ export async function serveFakeS3(): Promise<FakeS3> {
   const server = http.createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
+    const answer = async () => {
       const { method = "", url = "", headers } = request;
       requests.push({ method, url, headers });
-      const failure = fake.failures.shift() ?? null;
+      const failure =
+        (await fake.before?.({ method, url, headers })) ?? fake.failures.shift() ?? null;
       if (failure === "silence") return;
       if (failure === "drop") {
         request.socket.destroy();
         return;
       }
-      const answer =
+      const told =
         failure === null || failure === "half" || failure === "stall"
           ? answerTo(fake, { method, url, headers }, Buffer.concat(chunks))
           : errorAnswer(failure.status, failure.code);
-      const body = Buffer.from(answer.body ?? "");
-      response.writeHead(answer.status, {
+      const body = Buffer.from(told.body ?? "");
+      response.writeHead(told.status, {
         "content-length": String(body.byteLength),
-        ...answer.headers,
+        ...told.headers,
       });
       if (failure === "half") {
         response.write(body.subarray(0, body.byteLength / 2), () => request.socket.destroy());
       } else if (failure === "stall") response.write(body.subarray(0, body.byteLength / 2));
       else response.end(method === "HEAD" ? undefined : body);
+    };
+    request.on("end", () => {
+      answer().catch((error: unknown) => response.destroy(error as Error));
     });
   });
   await new Promise<void>((resolve) => {
@@ -101,6 +109,8 @@ export async function serveFakeS3(): Promise<FakeS3> {
     requests,
     pageSize: 1000,
     failures: [],
+    before: null,
+    encrypts: false,
     close: () =>
       new Promise((resolve) => {
         server.close(() => {
@@ -205,14 +215,11 @@ function answerTo(fake: FakeS3, request: FakeRequest, body: Buffer): FakeAnswer 
     }
     const contentType = headers["content-type"] ?? "";
     fake.objects.set(key, { bytes: new Uint8Array(body), contentType, lastModified: nowInstant() });
-    return { status: 200, headers: { etag: `"${md5(body).toString("hex")}"` } };
+    return { status: 200, headers: etagOf(fake, body) };
   }
   if (object === undefined) return errorAnswer(404, "NoSuchKey");
   const size = object.bytes.byteLength;
-  const sent = {
-    etag: `"${md5(object.bytes).toString("hex")}"`,
-    "content-type": object.contentType,
-  };
+  const sent = { ...etagOf(fake, object.bytes), "content-type": object.contentType };
   const asked = /^bytes=(\d*)-(\d*)$/.exec(headers.range ?? "");
   if (asked === null) return { status: 200, headers: sent, body: object.bytes };
   const [, first = "", last = ""] = asked;
@@ -227,6 +234,19 @@ function answerTo(fake: FakeS3, request: FakeRequest, body: Buffer): FakeAnswer 
     headers: { ...sent, "content-range": `bytes ${String(start)}-${String(end)}/${String(size)}` },
     body: object.bytes.subarray(start, end + 1),
   };
+}
+
+/**
+ * The headers that tell an object's ETag.
+ *
+ * @param fake - The fake.
+ * @param bytes - The object.
+ * @returns The headers.
+ */
+function etagOf(fake: FakeS3, bytes: Uint8Array): Record<string, string> {
+  const etag = { etag: `"${md5(bytes).toString("hex")}"` };
+  if (!fake.encrypts) return etag;
+  return { etag: '"an-encrypted-one"', "x-amz-server-side-encryption": "aws:kms" };
 }
 
 /**

@@ -30,6 +30,8 @@ model PhotoUpload {
   file        String            @db.VarChar(80)
   /// Where the file is. CHECKed: `local` or `bucket`, since nobody else has a photo that's still waiting.
   storage     PhotoStorage      @default(local)
+  /// When the move to the storage bucket looks at this file again, as a photo's `move_after` says.
+  moveAfter   DateTime?         @map("move_after") @db.Timestamptz(3)
   mimeType    String            @map("mime_type") @db.VarChar(40)
   bytes       Int
   note        String?           @db.VarChar(500)

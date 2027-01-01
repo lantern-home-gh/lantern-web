@@ -17,13 +17,13 @@ Lantern backs up its database every night by itself. This page shows where those
 
 To see them, choose **Backups** under **Settings** in the sidebar. To make one now, choose **Back up now**. The new copy appears within a minute or so.
 
-The backups hold the household's calendars, events, chores, lists, recipes, members, and settings. Photos aren't in them. They're in the `data/photos` folder beside them.
+The backups hold the household's calendars, events, chores, lists, recipes, members, and settings. Photos aren't in them. They're in the `data/photos` folder beside them, unless you [keep uploaded photos in a storage bucket](#keep-uploaded-photos-in-a-storage-bucket).
 
 ## Keep a copy somewhere else
 
 A backup on the same disk as Lantern doesn't survive that disk breaking. Copy these to another computer, a USB drive, or a backup service, regularly, such as every night after 3:30:
 
-- **the `data` folder,** with the backups and the photos;
+- **the `data` folder,** with the backups and the photos, apart from any in a storage bucket;
 - **the `.env` file,** which holds Lantern's secret key. Without it, a restored Lantern can't read its saved connections, such as Immich's key or the inbox's password.
 
 Leave out the `postgres` folder. It's the live database, and a copy taken while Lantern runs may not open. The backups in `data/backups` are its safe copies.
@@ -78,10 +78,54 @@ Photos from Immich don't count. Neither do pictures chosen from **Photos**, phot
 To make room:
 
 - **Decline a photo** waiting under **Sent by family** in **Photos**. Its room is free right away. With Immich connected, approving it makes room too, since the photo moves to Immich.
-- **Hide a photo** in the **From family** album ([Photos](use/photos.md#look-at-the-photos)). Lantern deletes it for good, and its room is free right away.
+- **Hide a photo** in the **From family** album ([Photos](use/photos.md#look-at-the-photos)). Lantern deletes it, and its room is free right away.
 - **Remove a picture or a recipe's photo.** Lantern deletes it overnight, so its room is free within 2 days. One you've replaced goes the same way. If you delete a whole recipe, its photo goes 30 days later, so remove the photo first if you need the room.
 
 On the free plan you can only do the last of these, since the other two need the photo library. If you moved from Lantern Full to free, photos your family sent still count, and you need Lantern Full to hide or decline them.
+
+## Keep uploaded photos in a storage bucket
+
+On your own server, Lantern can keep the photos people upload in a storage bucket, such as one from Cloudflare R2 or Amazon S3. That's for a server with a small disk. Most households don't need it.
+
+**A photo in the bucket has no other copy.** It leaves the server, so it isn't in Lantern's backups or in your copies of the `data` folder. If you lose the bucket or the account it's in, you lose those photos. Copy the bucket somewhere else from time to time, or use [Export everything](#export-everything), which includes them.
+
+The photos that move are the same ones that [count as uploaded](#room-for-uploaded-photos). The rest stay on the server.
+
+1. With your storage service, make a private bucket for this Lantern alone, and a key that can read, write, and list what's in it.
+2. In the bucket's settings, add a lifecycle rule that deletes everything whose name starts with `deleted/` after 30 days.
+
+   When someone deletes a photo, Lantern moves it there, so you can still get it back for 30 days. Without the rule, deleted photos are never removed.
+
+3. On the server, open the `.env` file in the `lantern` folder, and fill in these lines with what the service shows you:
+
+   ```sh
+   APP_S3_ENDPOINT=https://your-storage-service.example.com
+   APP_S3_BUCKET=lantern-photos
+   APP_S3_ACCESS_KEY_ID=
+   APP_S3_SECRET_ACCESS_KEY=
+   ```
+
+   The first is the service's address without the bucket's name in it. If the service names a region, put it after `APP_S3_REGION=`.
+
+4. Start Lantern again:
+
+   ```sh
+   docker compose up -d
+   ```
+
+   If it doesn't start, `docker compose logs web` names the line in `.env` to check.
+
+5. In **Settings → Storage**, look under **Storage bucket**.
+
+   You see how many photos are waiting to move. They go a few at a time, and show as usual meanwhile. Once it says "No photos are waiting to move", they're all in the bucket. Each new photo follows within a few minutes.
+
+While the bucket can't be reached, the photos in it don't show. New ones wait on the server, so nobody's upload is refused.
+
+Lantern keeps a small file named `lantern-household` in the bucket. It stops another household's Lantern from using the same bucket by mistake, so leave it there.
+
+**To get a deleted photo back,** download it from `deleted/` in the bucket within 30 days, and upload it to Lantern again.
+
+**To stop using the bucket,** copy the photos back before you empty those lines in `.env`, or Lantern can't show them. The steps are under "Leaving the bucket" in `docs/integrations/s3.md`, which comes with Lantern's source code.
 
 ## Common problems
 
@@ -89,6 +133,10 @@ On the free plan you can only do the last of these, since the other two need the
 - **"Lantern couldn't start a backup."** Try again in a moment. If it keeps failing, check the disk isn't full in **Settings → Storage**.
 - **The copy to a USB drive says "Permission denied".** Some files in `data` belong to Lantern, not you. Put `sudo` in front of the copy command, as in the example.
 - **The disk keeps filling up.** Photos usually take the most. **Settings → Storage** shows how much comes from Immich, family uploads, and linked households.
+- **Photos keep waiting to move to the storage bucket.** **Settings → Storage** says why under **Storage bucket**. Lantern tries again within 15 minutes, and a photo that failed by itself is tried again after an hour.
+- **"The storage bucket belongs to another household's Lantern."** Another Lantern uses this bucket, or you set up a new household instead of restoring the old one. Give this Lantern another bucket, or a folder of its own by putting a name after `APP_S3_PREFIX=` in `.env`.
+- **"The photos Lantern moved before aren't in this storage bucket."** The bucket's settings in `.env` have changed since then. Put the old ones back, and start Lantern again. To change to another bucket, first copy everything from the old one to it.
+- **A photo's file is "missing from the server, or damaged".** Look for a picture that shows blank or broken, and upload it again. If it's a photo from your family, hide or decline it, and ask for it again.
 - **"There's no room for more uploaded photos."** Uploaded photos have used up their limit. An admin can make room ([Room for uploaded photos](#room-for-uploaded-photos)).
 
 **Next:** [Restoring a backup](restore.md).

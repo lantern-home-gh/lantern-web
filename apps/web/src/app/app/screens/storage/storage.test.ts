@@ -121,6 +121,19 @@ describe("StorageScreen", () => {
     expect(both).toContain("95% used by uploaded photos");
     expect(screen({ ...DISK, disk: null }, "self")).toContain("can't read how full the disk is");
   });
+
+  it("PHO-2: says how the move to the storage bucket stands, only where one is set", () => {
+    expect(screen(DISK, "self")).not.toMatch(/bucket/i);
+    const waiting = screen({ ...DISK, bucket: { waiting: 1, error: null } }, "self");
+    expect(waiting).toContain("1 photo is waiting to move.");
+    expect(waiting).not.toContain('role="alert"');
+    const refused = screen({ ...DISK, bucket: { waiting: 2, error: "s3_unauthorized" } }, "self");
+    expect(refused).toContain("refused Lantern's key. Check APP_S3_ACCESS_KEY_ID");
+    expect(refused).toContain("Lantern keeps trying.");
+    // A code from a newer server.
+    const unknown = screen({ ...HOSTED, bucket: { waiting: 2, error: "s3_new" } }, "full");
+    expect(unknown).toContain("couldn't move at least one photo");
+  });
 });
 
 describe("StorageWarning", () => {

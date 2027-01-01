@@ -9,7 +9,11 @@ import { recordAudit } from "../audit";
 import type { Db } from "../db";
 import { getAppEnv } from "../env";
 import { NotFoundError } from "../errors";
+import { isMarked, writeMarker } from "../files/bucket-marker";
+import { emptyBucket, getBucket, type Bucket } from "../files/bucket-store";
 import { photoDirectory } from "../files/photos";
+import { removeAfterCommit } from "../files/removals";
+import { DEMO_HOUSEHOLD } from "./plan";
 import { seedDemo, type SeedOptions, type SeedResult } from "./seed";
 
 /** The worker queue the reset runs on. */
@@ -19,6 +23,29 @@ export const RESET_DEMO_QUEUE = "reset-demo";
 export interface ResetRequester {
   readonly userId: string | null;
   readonly memberId: string | null;
+}
+
+/**
+ * The bucket a reset would clear out, once it's known to be this household's. Asked before anything is deleted, and by
+ * the route too, so an admin is told why a reset won't happen rather than signed out to wait for it.
+ *
+ * Network calls: to the bucket, where one is set.
+ *
+ * @param db - The database.
+ * @param env - The environment, for APP_S3_*.
+ * @returns The bucket, or null where none is set, or one that nobody has marked: Lantern has put nothing there, so what's
+ *   in it is someone's own.
+ * @throws BucketMarkerError when it's another household's, or its mark can't be made out; S3Error when it can't be
+ *   asked.
+ */
+export async function bucketToReset(
+  db: Db,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<Bucket | null> {
+  const bucket = getBucket(env);
+  if (bucket === null) return null;
+  const household = await db.household.findFirst({ select: { id: true } });
+  return (await isMarked(bucket, household?.id ?? DEMO_HOUSEHOLD)) ? bucket : null;
 }
 
 /**
@@ -33,10 +60,12 @@ export interface ResetRequester {
  * @param options.env - The process environment.
  * @param options.requestedBy - The admin who asked, for the audit entry.
  * @returns The new demo household, with its new admin password.
- * @throws NotFoundError in production, where reset to demo doesn't exist.
+ * @throws NotFoundError in production, where reset to demo doesn't exist; as {@link bucketToReset}, with nothing
+ *   changed, when the storage bucket isn't known to be this household's.
  * Side effects: truncates every app table (sessions included, so everyone is signed out), deletes the photos, the
- * relatives' uploads, and the AI imports' files under APP_DATA_DIR, seeds (writing the demo's photos again), logs the
- * new credentials once, and records `household.reset` in the new audit log as the system.
+ * relatives' uploads, and the AI imports' files under APP_DATA_DIR, marks the storage bucket as the demo household's and
+ * moves its photos to deleted/, seeds (writing the demo's photos again), logs the new credentials once, and records
+ * `household.reset` in the new audit log as the system.
  */
 export async function resetToDemo(
   db: Db,
@@ -48,6 +77,7 @@ export async function resetToDemo(
   if (getAppEnv(options.env.APP_ENV) === "prod") {
     throw new NotFoundError("Reset to demo doesn't exist in production.");
   }
+  const bucket = await bucketToReset(db, options.env);
   await db.$transaction(async (tx) => {
     const tables = await tx.$queryRaw<{ name: string }[]>`
       SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
@@ -65,6 +95,14 @@ export async function resetToDemo(
     path.join(data, "imports"),
   ]) {
     await rm(directory, { recursive: true, force: true });
+  }
+  if (bucket !== null) {
+    // The mark first, and both before the new household exists, so that none of its own photos are in there yet. The old
+    // rows are gone whatever happens here, so a failure is only reported, and the demo still loads.
+    await removeAfterCommit(db, RESET_DEMO_QUEUE, [
+      () => writeMarker(bucket, DEMO_HOUSEHOLD),
+      () => emptyBucket(bucket),
+    ]);
   }
   const result = await seedDemo(db, options);
   await db.$transaction((tx) =>

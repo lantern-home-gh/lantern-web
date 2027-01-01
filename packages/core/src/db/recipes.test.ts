@@ -159,6 +159,7 @@ describe("toRecipePhoto", () => {
     sourceThumbhash: null,
     storage: "local" as const,
     linkId: null,
+    moveAfter: null,
     uploaded: false,
     hidden: false,
     deletedAt: null,

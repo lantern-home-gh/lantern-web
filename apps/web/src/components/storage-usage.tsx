@@ -1,5 +1,5 @@
 // storage-usage.tsx: how full Lantern's storage is, as Settings → Storage shows it (uploaded photos against their limit,
-// and the disk with what's on it), and the warning admins see in the top bar past the household's threshold.
+// the disk with what's on it, and the move to a storage bucket), and the top bar's warning past the household's threshold.
 "use client";
 
 import type { StorageLimit, StorageUsage } from "@app/shared";
@@ -15,6 +15,19 @@ import { cn } from "@/lib/utils";
 /** What counts toward a limit, in the order it's listed: first what an adult can make room with at once. */
 const UPLOAD_KINDS = ["waiting", "family", "recipes", "avatars"] as const;
 
+/** What can stop the move to the storage bucket, each with its own words. */
+const BUCKET_ERRORS = [
+  "s3_unreachable",
+  "s3_unauthorized",
+  "s3_no_bucket",
+  "s3_wrong_region",
+  "s3_bad_response",
+  "bucket_other_household",
+  "bucket_marker_unreadable",
+  "bucket_photos_elsewhere",
+  "file_missing",
+] as const;
+
 export interface StorageUsageViewProps {
   readonly usage: StorageUsage;
   /** What says the household's plan has no photo library; left out where it has one. */
@@ -23,7 +36,8 @@ export interface StorageUsageViewProps {
 
 /**
  * The usage: the limit on uploaded photos where there is one, then the disk where it's the household's own. A hosted
- * household has only the limit, and most self-hosted installs only the disk.
+ * household has only the limit, and most self-hosted installs only the disk. Last, where a storage bucket is set, how the
+ * photos' move there stands.
  *
  * @param props - The usage, and the plan's notice.
  * @param props.usage - What the server answered.
@@ -37,6 +51,7 @@ export function StorageUsageView({ usage, libraryOff }: StorageUsageViewProps) {
       {limit !== undefined && <LimitUsage limit={limit} libraryOff={libraryOff} />}
       {/* Beside a limit, no disk means a hosted server's, which isn't the household's to see. */}
       {(limit === undefined || usage.disk !== null) && <DiskUsage usage={usage} />}
+      {usage.bucket !== undefined && <BucketMove bucket={usage.bucket} />}
     </div>
   );
 }
@@ -58,7 +73,9 @@ function LimitUsage({
   const outOfReach = !hasLibrary && uploads.family.count + uploads.waiting.count > 0;
   return (
     <>
-      {limit.warning && <FullAlert>{t("limitWarning", { percent: limit.usedPercent })}</FullAlert>}
+      {limit.warning && (
+        <StorageAlert>{t("limitWarning", { percent: limit.usedPercent })}</StorageAlert>
+      )}
       <FillBar
         used={t("limitUsed", { percent: limit.usedPercent })}
         left={t("limitLeft", {
@@ -109,7 +126,7 @@ function DiskUsage({ usage }: { readonly usage: StorageUsage }) {
     <>
       <p className="text-body text-text-muted">{t("intro")}</p>
       {usage.warning && disk !== null && (
-        <FullAlert>{t("warning", { percent: disk.usedPercent })}</FullAlert>
+        <StorageAlert>{t("warning", { percent: disk.usedPercent })}</StorageAlert>
       )}
       {disk === null ? (
         <p className="text-body text-text-muted">{t("diskUnknown")}</p>
@@ -144,6 +161,21 @@ function DiskUsage({ usage }: { readonly usage: StorageUsage }) {
         />
       </ul>
     </>
+  );
+}
+
+/** How many uploaded photos still wait to move to the storage bucket, and what keeps them, if anything does. */
+function BucketMove({ bucket }: { readonly bucket: NonNullable<StorageUsage["bucket"]> }) {
+  const t = useTranslations("app.storage");
+  // A newer server's code has no words here.
+  const reason = BUCKET_ERRORS.find((code) => code === bucket.error) ?? "move_failed";
+  return (
+    <SettingsSection title={t("bucket")} description={t("bucketIntro")}>
+      <p className="text-body">{t("bucketWaiting", { count: bucket.waiting })}</p>
+      {bucket.error !== null && (
+        <StorageAlert>{`${t(`bucketErrors.${reason}`)} ${t("bucketRetry")}`}</StorageAlert>
+      )}
+    </SettingsSection>
   );
 }
 
@@ -202,8 +234,8 @@ function FillBar({
   );
 }
 
-/** What being this full means, in a red box. */
-function FullAlert({ children }: { readonly children: ReactNode }) {
+/** What being this full means, or why photos can't move, in a red box. */
+function StorageAlert({ children }: { readonly children: ReactNode }) {
   return (
     <p
       role="alert"

@@ -35,6 +35,7 @@ const row = (
   sourceThumbhash: "hash",
   storage: "local",
   linkId: null,
+  moveAfter: null,
   uploaded: false,
   hidden: false,
   deletedAt: null,

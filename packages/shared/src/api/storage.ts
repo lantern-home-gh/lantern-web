@@ -1,5 +1,5 @@
 // storage.ts: storage usage on the wire: GET /api/v1/storage, what Lantern keeps on disk, how full the disk is, and what
-// uploaded photos take of their limit, against the household's warning threshold.
+// uploaded photos take of their limit, against the household's warning threshold, and how their move to a bucket stands.
 
 import * as z from "zod";
 import { PHOTO_SOURCES } from "./photos";
@@ -47,6 +47,18 @@ export const storageUsageSchema = z.object({
         /** Members' pictures people uploaded, not the ones chosen from the library. */
         avatars: filesSchema,
       }),
+    })
+    .optional(),
+  /**
+   * The move of uploaded photos to the storage bucket (PHO-2). Left out where no bucket is set, and by a server from
+   * before 1.25.
+   */
+  bucket: z
+    .object({
+      /** Uploaded photos still only on the server's disk. A new one waits a minute or two. */
+      waiting: z.int().min(0),
+      /** Why some of them still wait, by code, or null. A plain string, so a client can meet a newer server's. */
+      error: z.string().nullable(),
     })
     .optional(),
   /** The household's threshold, in percent used, for the disk and the limit alike. */

@@ -1,10 +1,12 @@
 // bucket-check.ts: what the web server and the worker each look at once as they start: that the storage bucket can be
-// listed, or that no photo is waiting for a bucket that isn't set any more.
+// listed and has the photos moved before, or that none are in a bucket that isn't set any more.
 
 import type { Db } from "../db";
 import type { Logger } from "../logger";
 import { recordServerError } from "../reports/outbox";
+import { assertHolds, movedFiles } from "./bucket-marker";
 import { getBucket } from "./bucket-store";
+import type { StoredName } from "./store";
 
 /**
  * Checks the storage bucket once. It may only be down for now, and everything but its photos works without it, so a
@@ -19,8 +21,8 @@ import { getBucket } from "./bucket-store";
  * @param env - The environment, for APP_S3_*. The caller has read the settings already, so they're whole.
  * @returns Resolves once it's checked; never rejects.
  *
- * Network calls: one listing of the bucket. Side effects: an error in the log and a server error report when it can't be
- * listed, or when photos are in a bucket and none is set.
+ * Network calls: one listing of the bucket, and a look for a photo moved before. Side effects: an error in the log and a
+ * server error report when it can't be listed, or when photos are in a bucket and it's another one or none is set.
  */
 export async function checkBucket(
   database: () => Db,
@@ -30,8 +32,11 @@ export async function checkBucket(
 ): Promise<void> {
   try {
     const bucket = getBucket(env);
-    if (bucket !== null) await bucket.client.list(bucket.prefix);
-    else if (await holdsPhotos(database)) {
+    const moved = await movedBefore(database);
+    if (bucket !== null) {
+      await bucket.client.list(bucket.prefix);
+      await assertHolds(bucket, moved);
+    } else if (moved.length > 0) {
       throw new Error(
         "Photos are in a storage bucket, and APP_S3_* isn't set, so they can't show.",
       );
@@ -46,18 +51,15 @@ export async function checkBucket(
 }
 
 /**
- * Whether any row says its file is in a bucket.
+ * Some of the files that are only in the bucket.
  *
  * @param database - Gives the database client.
- * @returns True when one does; false when the database can't be read, which others say as Lantern starts.
+ * @returns Their names; none when the database can't be read, which others say as Lantern starts.
  */
-async function holdsPhotos(database: () => Db): Promise<boolean> {
+async function movedBefore(database: () => Db): Promise<StoredName[]> {
   try {
-    const db = database();
-    const photo = await db.photo.findFirst({ where: { storage: "bucket", hidden: false } });
-    const waiting = { storage: "bucket", status: "waiting" } as const;
-    return photo !== null || (await db.photoUpload.findFirst({ where: waiting })) !== null;
+    return await movedFiles(database());
   } catch {
-    return false;
+    return [];
   }
 }

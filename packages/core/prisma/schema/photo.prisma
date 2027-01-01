@@ -101,6 +101,9 @@ model Photo {
   /// Immich's hash of the preview it makes of that file (its thumbhash). A replaced file's preview comes a while after
   /// its checksum, and a new hash shows that it has come.
   sourceThumbhash    String?     @map("source_thumbhash") @db.VarChar(100)
+  /// When the move to the storage bucket looks at this photo again. Null for one it hasn't tried, or is done with. For a
+  /// photo already in the bucket: its files on the disk are still to go. For a `local` one: an earlier try failed.
+  moveAfter          DateTime?   @map("move_after") @db.Timestamptz(3)
   /// Whether a person sent this photo to Lantern (an avatar, a recipe's photo, or a relative's), so its bytes count
   /// toward a storage limit (HOST-1) wherever they're kept. Never for one Lantern fetched, or copied from the library.
   uploaded           Boolean     @default(false)
@@ -123,4 +126,21 @@ model Photo {
   @@index([source, deletedAt])
   @@index([sortedAt, id])
   @@map("photo")
+}
+
+/// The state of the worker's move of uploaded photos into the storage bucket (APP_S3_*): one row, its own bookkeeping.
+model BucketMove {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  /// Always true: one bucket, for the one installation.
+  singleton Boolean   @unique @default(true)
+  /// Runs in a row that the bucket stopped, for the backoff.
+  failures  Int       @default(0)
+  /// Why the last run stopped, or why photos it tried still wait; null once nothing is wrong.
+  errorCode String?   @map("error_code") @db.VarChar(40)
+  /// No run starts before this: the backoff's end, or while one is under way, when it can only have died. Null runs next.
+  nextRunAt DateTime? @map("next_run_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("bucket_move")
 }

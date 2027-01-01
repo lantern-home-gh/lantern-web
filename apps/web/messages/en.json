@@ -565,6 +565,7 @@
         "commonPassword": "That's one of the most common passwords. Choose another.",
         "pinNotAllowed": "Only adults and admins have a PIN.",
         "keysUnreadable": "Lantern can't do this until an admin acts on the notice at the top of the app.",
+        "bucketNotOurs": "Nothing was deleted. The storage bucket set in .env belongs to another household's Lantern, or Lantern can't tell whose it is.",
         "invalid": "Something in the form was rejected. Check the fields and try again.",
         "unavailable": "Lantern can't reach the server. Try again in a moment."
       }
@@ -2420,9 +2421,25 @@
       },
       "room": "Make room for more photos",
       "roomDecline": "In Photos, decline a photo under Sent by family. Its room is free right away.",
-      "roomHide": "In Photos, open a photo in From family and hide it. Lantern deletes it for good, and its room is free right away.",
+      "roomHide": "In Photos, open a photo in From family and hide it. Lantern deletes it, and its room is free right away.",
       "roomReplaced": "Remove a person's picture or a recipe's photo. Its room is free within 2 days, once Lantern has cleaned up overnight. A picture you've already replaced takes up room until then too.",
       "roomFamily": "Photos your family sent still count. To hide or decline them, you need Lantern Full.",
+      "bucket": "Storage bucket",
+      "bucketIntro": "Photos people upload move from this server to a storage bucket. They show as usual while they wait.",
+      "bucketWaiting": "{count, plural, =0 {No photos are waiting to move.} one {# photo is waiting to move.} other {# photos are waiting to move.}}",
+      "bucketErrors": {
+        "s3_unreachable": "Lantern can't reach the storage bucket.",
+        "s3_unauthorized": "The storage bucket refused Lantern's key. Check APP_S3_ACCESS_KEY_ID and APP_S3_SECRET_ACCESS_KEY in .env, and that the server's clock is right.",
+        "s3_no_bucket": "The storage bucket doesn't exist. Check APP_S3_BUCKET and APP_S3_ENDPOINT in .env.",
+        "s3_wrong_region": "The storage bucket is in another region. Check APP_S3_REGION in .env.",
+        "s3_bad_response": "The storage bucket gave an answer Lantern can't use. Check APP_S3_ENDPOINT in .env.",
+        "bucket_other_household": "The storage bucket belongs to another household's Lantern. Give this one its own bucket, or its own folder with APP_S3_PREFIX in .env.",
+        "bucket_marker_unreadable": "Lantern can't tell whose the storage bucket is, because its lantern-household file isn't as Lantern wrote it.",
+        "bucket_photos_elsewhere": "The photos Lantern moved before aren't in this storage bucket, so they don't show. Check APP_S3_BUCKET and APP_S3_PREFIX in .env.",
+        "file_missing": "The file of at least one of these photos is missing from the server, or damaged.",
+        "move_failed": "Lantern couldn't move at least one photo."
+      },
+      "bucketRetry": "Lantern keeps trying.",
       "photos": "Photos",
       "noPhotos": "None yet",
       "sources": {

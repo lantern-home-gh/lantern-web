@@ -48,6 +48,8 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   ReportOutbox:
     "Usage and error reports on their way to Lantern Home (TEL-3): sent within minutes, and of no use restored elsewhere.",
   ReportSender: "When the worker last sent reports and its backoff: the worker's own bookkeeping.",
+  BucketMove:
+    "How the move of uploaded photos to the storage bucket stands (PHO-2): the worker's own bookkeeping, for this server's bucket.",
   RecipeImportRead:
     "What imports from links read, kept 30 days to compare with the first save and report a correction (FB-5): a working copy, not a household record.",
 };
