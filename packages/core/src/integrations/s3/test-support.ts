@@ -51,6 +51,8 @@ export interface FakeS3 {
   before: ((request: FakeRequest) => Promise<FakeFailure | null> | FakeFailure | null) | null;
   /** Whether it encrypts as AWS does with KMS, so that an ETag isn't the object's MD5. */
   encrypts: boolean;
+  /** The `Date` its answers give; the real one while undefined, and none when null. */
+  date: string | null | undefined;
   /** Stops the server, closing what's open. */
   close(): Promise<void>;
 }
@@ -85,8 +87,11 @@ export async function serveFakeS3(): Promise<FakeS3> {
           ? answerTo(fake, { method, url, headers }, Buffer.concat(chunks))
           : errorAnswer(failure.status, failure.code);
       const body = Buffer.from(told.body ?? "");
+      // Node gives one itself unless told not to.
+      if (fake.date === null) response.removeHeader("date");
       response.writeHead(told.status, {
         "content-length": String(body.byteLength),
+        ...(typeof fake.date === "string" ? { date: fake.date } : {}),
         ...told.headers,
       });
       if (failure === "half") {
@@ -111,6 +116,7 @@ export async function serveFakeS3(): Promise<FakeS3> {
     failures: [],
     before: null,
     encrypts: false,
+    date: undefined,
     close: () =>
       new Promise((resolve) => {
         server.close(() => {

@@ -2,7 +2,7 @@
 // refused, so a sweep never takes a broken answer for an empty bucket.
 
 import { describe, expect, it } from "vitest";
-import { readPage } from "./listing";
+import { dateOf, readPage } from "./listing";
 
 const ROOT =
   '<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">';
@@ -65,4 +65,10 @@ describe("readPage", () => {
   ])("refuses %s", (_, xml) => {
     expect(readPage(xml, "a/", "before")).toBeNull();
   });
+});
+
+it("dateOf reads an answer's Date, and makes none up", () => {
+  expect(dateOf("Sat, 24 May 2031 08:30:00 GMT")?.toString()).toBe("2031-05-24T08:30:00Z");
+  expect(dateOf(null)).toBeNull();
+  expect(dateOf("yesterday")).toBeNull();
 });

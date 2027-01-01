@@ -80,6 +80,18 @@ export function readPage(xml: string, prefix: string, after?: string): S3Page | 
 }
 
 /**
+ * Reads an answer's `Date` header.
+ *
+ * @param header - Such as `Sat, 24 May 2031 00:00:00 GMT`.
+ * @returns The instant, or null when there is none to read.
+ */
+export function dateOf(header: string | null): Temporal.Instant | null {
+  // eslint-disable-next-line no-restricted-syntax -- Temporal doesn't read HTTP's form; no arithmetic happens here.
+  const at = Date.parse(header ?? "");
+  return Number.isNaN(at) ? null : Temporal.Instant.fromEpochMilliseconds(at);
+}
+
+/**
  * Reads a time.
  *
  * @param text - Such as `2031-05-24T00:00:00.000Z`.

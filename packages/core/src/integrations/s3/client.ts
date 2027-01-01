@@ -10,12 +10,12 @@
 
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { nowInstant } from "@app/shared";
+import { nowInstant, type Temporal } from "@app/shared";
 import type { S3Settings } from "../../env";
 import { Places } from "../../net/places";
 import { BodyTooLargeError, readCappedBytes } from "../../net/read-body";
 import { S3Error } from "./failure";
-import { readPage, type S3Page } from "./listing";
+import { dateOf, readPage, type S3Page } from "./listing";
 import { amzDate, authorizationFor, encodePath, encodeQuery, sha256Hex } from "./sign";
 
 /** The largest object written or read: an upload is at most 25 MB, and Lantern's own renditions are far smaller. */
@@ -82,6 +82,15 @@ export type S3Read =
     }
   /** The range lies past the object's end. The size is null when the service didn't say. */
   | { readonly status: 416; readonly size: number | null };
+
+/** A page of a listing, and when it was made. */
+export interface S3Listing extends S3Page {
+  /**
+   * The time by the service's own clock, which dated the objects too. This server's may be wrong by up to a day before
+   * Garage refuses it. Null when the answer doesn't say.
+   */
+  readonly at: Temporal.Instant | null;
+}
 
 /** What the service keeps about an object. */
 export interface S3Head {
@@ -158,7 +167,7 @@ export interface S3Client {
    * @param after - The `next` of the page before.
    * @returns The page. An answer that isn't a whole page is a failure, never an empty one.
    */
-  list(prefix: string, after?: string): Promise<S3Page>;
+  list(prefix: string, after?: string): Promise<S3Listing>;
 }
 
 export interface S3Options {
@@ -446,7 +455,7 @@ export function createS3Client(settings: S3Settings, options: S3Options = {}): S
       if (answer.status !== 200) throw failureOf(answer);
       const page = readPage(new TextDecoder().decode(answer.bytes), prefix, after);
       if (page === null) throw failureOf(answer);
-      return page;
+      return { ...page, at: dateOf(answer.headers.get("date")) };
     },
   };
   return client;

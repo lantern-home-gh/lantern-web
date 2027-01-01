@@ -20,6 +20,7 @@ import { sendPushJob } from "./send-push";
 import { sendReportsJob } from "./send-reports";
 import { sendLinkSharesJob } from "./send-link-shares";
 import { sendRemindersJob } from "./send-reminders";
+import { sweepBucketJob } from "./sweep-bucket";
 import { syncFeedsJob } from "./sync-feeds";
 import { syncImmichJob } from "./sync-immich";
 import { syncListsJob } from "./sync-lists";
@@ -48,6 +49,7 @@ export const jobs: readonly JobDefinition[] = [
   checkNewProductsJob,
   approveUploadJob,
   moveUploadsJob,
+  sweepBucketJob,
   addBudgetRepeatsJob,
   sendReportsJob,
 ];

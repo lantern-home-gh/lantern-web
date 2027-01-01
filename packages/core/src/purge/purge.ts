@@ -70,7 +70,7 @@ const DROPPED = { id: true, storage: true } as const satisfies Partial<Record<ke
 
 /**
  * Deletes photo rows and their files. Files that can't be removed stay, and the rest of the purge goes on: the next
- * nights' sweep finds them without a row. TODO(#2190): a bucket has no sweep yet, so those stay there.
+ * nights' sweep finds them without a row, here or in the bucket (files/sweep-bucket.ts).
  *
  * @param db - The database client.
  * @param photos - The photos, as {@link DROPPED} reads them.

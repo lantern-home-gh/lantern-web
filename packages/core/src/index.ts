@@ -148,6 +148,7 @@ export * from "./reminders";
 export * from "./purge";
 export { checkBucket } from "./files/bucket-check";
 export { moveUploads } from "./files/move-to-bucket";
+export { sweepBucket } from "./files/sweep-bucket";
 export {
   photoDirectory,
   removePhotoFiles,
