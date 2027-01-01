@@ -10,8 +10,11 @@ import {
   type Buddy as BuddyId,
   type MemberColor,
 } from "@app/shared";
+import { useState } from "react";
 import { Buddy } from "@/components/buddy";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { reportImageFailure } from "@/lib/image-reports";
+import { useImageRetry } from "@/lib/image-retry";
 import { useMediaSrc } from "@/lib/media-src";
 
 export interface MemberAvatarProps {
@@ -32,6 +35,36 @@ export interface MemberAvatarProps {
    */
   readonly decorative?: boolean;
   readonly className?: string;
+}
+
+/**
+ * The photo in an avatar. Base UI draws it only once it has loaded, so until then, and if it fails, the fallback shows.
+ *
+ * @param props - The photo.
+ * @param props.src - Its address, already through `useMediaSrc`.
+ *
+ * Side effects: a photo that fails is reported (`reportImageFailure`), and asks again as other images do
+ * (`useImageRetry`).
+ */
+function AvatarPhoto({ src }: { readonly src: string }) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useImageRetry(failed ? src : null, () => {
+    setAttempt((count) => count + 1);
+  });
+  return (
+    <AvatarImage
+      // Base UI asks for an address once, so another attempt takes a new element.
+      key={attempt}
+      src={src}
+      alt=""
+      className="object-cover"
+      onLoadingStatusChange={(status) => {
+        setFailed(status === "error");
+        if (status === "error") void reportImageFailure(src);
+      }}
+    />
+  );
 }
 
 /**
@@ -64,7 +97,7 @@ export function MemberAvatar({
       aria-hidden={decorative ? true : undefined}
       data-member-color={color}
     >
-      {photoUrl !== null && <AvatarImage src={media(photoUrl)} alt="" className="object-cover" />}
+      {photoUrl !== null && <AvatarPhoto src={media(photoUrl)} />}
       <AvatarFallback
         style={{ backgroundColor: `var(--member-${color}-accent)`, color: glyph }}
         // Emoji carry their own colours; the initial uses the computed one.

@@ -1,8 +1,9 @@
 // use-screensaver.test.ts: how the screensaver reads its photos: every page of a source in order, each after the last,
-// stopping on the last page or at ten.
+// stopping on the last page or at ten; and what a display drops when photos leave the list.
 
+import { ApiError, PROBLEM_CONTENT_TYPE, photoSchema, type Photo } from "@app/shared";
 import { describe, expect, it } from "vitest";
-import { allPhotos } from "./use-screensaver";
+import { addressesGone, allPhotos } from "./use-screensaver";
 
 /**
  * A photo as the API sends it.
@@ -78,5 +79,51 @@ describe("allPhotos", () => {
     expect(photos).toHaveLength(10);
     expect(asked).toHaveLength(10);
     expect(asked.some((query) => query.has("album"))).toBe(false);
+  });
+
+  // A display's settings keep the id of an album that was unchosen. Its photos must leave the list, and it mustn't hold
+  // up the other albums' answers, which decide what the display drops.
+  it("PHO-4: has no photos for an album that has gone", async () => {
+    const gone = () =>
+      Promise.resolve(
+        Response.json(
+          { type: "about:blank", title: "Not found", status: 404, code: "not_found" },
+          { status: 404, headers: { "Content-Type": PROBLEM_CONTENT_TYPE } },
+        ),
+      );
+    const { signal } = new AbortController();
+    await expect(allPhotos("album-1", signal, gone)).resolves.toEqual([]);
+  });
+
+  it("fails on a proxy's own 404, so a restart never empties the list", async () => {
+    const proxy = () => Promise.resolve(new Response("404 page not found", { status: 404 }));
+    const { signal } = new AbortController();
+    await expect(allPhotos("album-1", signal, proxy)).rejects.toThrow(ApiError);
+  });
+});
+
+describe("addressesGone", () => {
+  const [a, b, c] = [1, 2, 3].map((n) =>
+    photoSchema.parse({
+      ...wirePhoto(n),
+      displayUrl: `/${String(n)}.display`,
+      thumbUrl: `/${String(n)}.thumb`,
+      ...(n === 2 ? { kind: "video", clipUrl: "/2.clip", durationMs: 9_000 } : {}),
+    }),
+  ) as [Photo, Photo, Photo];
+
+  it("PHO-4: is every file of each photo that left: both stills, and a clip's video", () => {
+    expect(addressesGone([a, b, c], [c])).toEqual([
+      "/1.display",
+      "/1.thumb",
+      "/2.display",
+      "/2.thumb",
+      "/2.clip",
+    ]);
+  });
+
+  it("is nothing when photos were only added, moved, or given a caption", () => {
+    expect(addressesGone([a, b], [c, { ...b, caption: "The lake" }, a])).toEqual([]);
+    expect(addressesGone([], [a])).toEqual([]);
   });
 });

@@ -3,13 +3,14 @@
 
 // Every image Lantern draws goes through it but the slideshow's, which waits for each photo itself
 // (loading-image.test.ts keeps it that way). A household photo that fails is reported, with the server's reason, while
-// the household sends reports (#2049).
+// the household sends reports (#2049), and asks again once it may load (image-retry.ts).
 "use client";
 
 import { ImageOffIcon } from "lucide-react";
 import Image from "next/image";
 import { useState, type CSSProperties } from "react";
 import { reportImageFailure } from "@/lib/image-reports";
+import { useImageRetry } from "@/lib/image-retry";
 import { cn } from "@/lib/utils";
 
 /** Where an image is in loading. */
@@ -38,7 +39,8 @@ export interface LoadingImageProps {
  *
  * A new `src` starts over as loading.
  *
- * Side effects: a household photo that fails is reported (`reportImageFailure`).
+ * Side effects: a household photo that fails is reported (`reportImageFailure`), and starts over as loading when failed
+ * images ask again (`useImageRetry`).
  */
 export function LoadingImage({
   src,
@@ -54,6 +56,9 @@ export function LoadingImage({
     state: "loading",
   });
   const state = load.src === src ? load.state : "loading";
+  useImageRetry(state === "failed" ? src : null, () => {
+    setLoad({ src, state: "loading" });
+  });
   if (state === "failed") {
     // NOTE: an <img> whose load failed draws the browser's broken picture, which no class takes away, so a box stands
     // in for it. Its width and shape come from the image's own, as an <img>'s attributes would give them, unless the

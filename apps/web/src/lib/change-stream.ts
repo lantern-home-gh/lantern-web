@@ -26,6 +26,7 @@ import {
 } from "@app/shared";
 import { useEffect, useRef } from "react";
 import { openFetchEventSource, type EventStream } from "./fetch-event-source";
+import { retryFailedImages } from "./image-retry";
 import { queryKeys } from "./query-keys";
 
 /** Where the stream lives, relative to the page's origin. */
@@ -252,7 +253,8 @@ export function requestRefresh(client: QueryClient, keys?: readonly QueryKey[]):
  * since the To-dos calendar shows the dated to-dos (LST-8); and the chores for a points, routine, or reward change,
  * since a day of chores carries each column's balance, routines, and savings goal (CHR-3, CHR-5, RWD-1, RWD-5); and
  * the budget's figures for a transaction's or member's change, since they add up its transactions and a viewer who
- * stops being an adult loses the view (BUD-1, BUD-6).
+ * stops being an adult loses the view (BUD-1, BUD-6). Images that failed ask again on a photo or Immich notice, since
+ * that's how a screen hears that Immich is back or a photo is there now (PHO-4).
  *
  * @param client - The query client.
  * @param notice - The notice.
@@ -286,6 +288,7 @@ export function applyChangeNotice(client: QueryClient, notice: ChangeNotice): Pr
   if (names("points", "routine", "reward")) keys.push(queryKeys.chores.all);
   // A month's and year's figures add up the budget's transactions (BUD-6).
   if (names("budget_entry")) keys.push(queryKeys.budget.all);
+  if (names("immich", "photo")) retryFailedImages();
   return requestRefresh(client, keys);
 }
 
@@ -329,7 +332,7 @@ export async function refusedForCredentials(doFetch: typeof fetch = fetch): Prom
  * app goes to /login, a display to its pairing code) instead of waiting offline forever.
  *
  * Side effects: an `EventSource` connection for the component's lifetime, a probe request after each failure, and an
- * `online` listener.
+ * `online` listener. Images that failed ask again once Lantern can be reached (`retryFailedImages`).
  *
  * @param options - Callbacks for what the stream reports.
  * @param options.onRevoked - Runs when the server says this display's credential is gone (DSP-1); the stream closes
@@ -369,6 +372,7 @@ export function useChangeStream(
         // Anything may have changed before this stream was listening: while it was down, or, on the first, between a
         // screen's first fetches and the stream's start, when no notice could reach it (#480).
         void requestRefresh(client);
+        retryFailedImages();
         refused = false;
         setStreamState("open");
         stable = setTimeout(() => {
@@ -383,6 +387,7 @@ export function useChangeStream(
       });
       current.addEventListener(STREAM_EVENTS.reset, () => {
         void requestRefresh(client);
+        retryFailedImages();
       });
       current.addEventListener(STREAM_EVENTS.revoked, () => {
         stopped = true;
@@ -415,7 +420,12 @@ export function useChangeStream(
       });
     };
     const online = () => {
-      if (stopped || source !== null) return;
+      if (stopped) return;
+      if (source !== null) {
+        // The stream outlived a short break, so no `hello` will come to say that images can load again.
+        retryFailedImages();
+        return;
+      }
       clearTimeout(retry);
       retry = undefined;
       connect();

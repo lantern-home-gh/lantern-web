@@ -1,5 +1,5 @@
 // viewer-photo.ts: which photo the photo viewer shows, kept by id so a refetch that adds or drops photos around it
-// doesn't move it to another one.
+// doesn't move it to another one, and the photos beside it, which a display fetches ahead.
 
 /** Anything the viewer can show, as far as finding one goes. */
 interface Identified {
@@ -37,4 +37,22 @@ export function steppedPhotoId(
   const index = viewerIndex(photos, id);
   if (index === null) return null;
   return photos[index + step]?.id ?? null;
+}
+
+/**
+ * What a display has ready while the viewer is open: the photos on either side of the one on screen, the next first,
+ * since people mostly page that way. Only a clip's poster is among them. The clip itself may be 100 MB, and while it
+ * came the photos after it would wait.
+ *
+ * @param photos - The photos the viewer pages through, in order.
+ * @param id - The open photo's id; null while the viewer is closed.
+ * @returns Their addresses, one at either end of the list, and none while closed or once the open photo has left it.
+ */
+export function besideOpen(
+  photos: readonly (Identified & { readonly displayUrl: string })[],
+  id: string | null,
+): string[] {
+  const index = viewerIndex(photos, id);
+  if (index === null) return [];
+  return [photos[index + 1], photos[index - 1]].flatMap((photo) => photo?.displayUrl ?? []);
 }

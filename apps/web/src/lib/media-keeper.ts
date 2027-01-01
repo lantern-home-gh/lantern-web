@@ -11,8 +11,11 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useOffline } from "./connectivity";
 import { canKeepMedia, forgetMedia, isClipPath, keepMedia } from "./kept-media";
 
-/** Who wants pictures ahead, the first served first: the screensaver, Home's photos card, and the next screensaver. */
-const SOURCES = ["screensaver", "home", "next-screensaver"] as const;
+/**
+ * Who wants pictures ahead, the first served first: the photo viewer, which someone is looking at, then the screensaver,
+ * Home's photos card, and the next screensaver.
+ */
+const SOURCES = ["viewer", "screensaver", "home", "next-screensaver"] as const;
 
 /** One of the keeper's sources. */
 export type KeepSource = (typeof SOURCES)[number];
@@ -65,6 +68,9 @@ export class MediaKeeper {
 
   /** Not asked for again on this page load: no room for it, gone from the server, too slow, or a copy that won't draw. */
   private readonly refused = new Set<string>();
+
+  /** Settles once the last download has ended, whatever became of it. */
+  private ended: Promise<void> = Promise.resolve();
 
   private failures = 0;
 
@@ -130,6 +136,26 @@ export class MediaKeeper {
     if (await this.store.forget([address])) this.refuse(address);
   }
 
+  /**
+   * Drops pictures that are no longer the household's to show, such as a hidden photo's. One on its way is stopped, and
+   * the storage is cleared only once that download has ended, since it may be past stopping and still be written. They
+   * may be asked for again: a photo that only left an album is still in the library.
+   *
+   * @param addresses - Every address of each.
+   * @returns Resolves once they're gone; never rejects.
+   */
+  async drop(addresses: readonly string[]): Promise<void> {
+    if (this.busy !== null && addresses.includes(this.busy.address)) {
+      this.busy.stop.abort();
+      await this.ended;
+    }
+    for (const address of addresses) {
+      this.settled.delete(address);
+      this.late.delete(address);
+    }
+    await this.store.forget(addresses);
+  }
+
   private wanted(): string[] {
     return SOURCES.flatMap((source) => this.wants.get(source)?.keep ?? []);
   }
@@ -149,7 +175,7 @@ export class MediaKeeper {
       left.find((one) => !this.late.has(one)) ?? [...this.late].find((one) => left.includes(one));
     if (address === undefined) return;
     const source = SOURCES.find((one) => this.wants.get(one)?.keep.includes(address));
-    if (source !== undefined) void this.download(address, source);
+    if (source !== undefined) this.ended = this.download(address, source);
   }
 
   private async download(address: string, source: KeepSource): Promise<void> {

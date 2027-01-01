@@ -94,6 +94,8 @@ In the display's settings, under **Screensaver**:
 
 Photos come from Immich ([Photos](photos.md)).
 
+A display opened at a [secure address](../start/https.md) keeps the photos it shows, and fetches the next few before their turn, so the slideshow carries on while the network is down. It uses up to 1 GB of its own storage for them, and the ones shown longest ago go first. When a photo the screensaver shows is hidden, or taken out of its albums, the display deletes the copy it kept. A display that was off or had no connection does that once it's back. In the **Photos** section, the photos beside the open one are fetched too, so the next one is ready when you swipe.
+
 ## Common problems
 
 - **"No adult or admin has a PIN yet."** Set one in the app, in **Settings → Family** ([Add your family](../start/family.md#set-a-pin)).

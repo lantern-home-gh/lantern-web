@@ -17,7 +17,9 @@ import { PhotoGrid } from "@/components/photos/photo-grid";
 import { PhotoTile } from "@/components/photos/photo-tile";
 import { PhotoViewer, type ViewerPhoto } from "@/components/photos/photo-viewer";
 import { UploadQueue } from "@/components/photos/upload-queue";
+import { besideOpen } from "@/components/photos/viewer-photo";
 import { Button } from "@/components/ui/button";
+import { useKeepAhead } from "@/lib/media-keeper";
 import { navigate, screenPath, type Surface } from "@/lib/navigation";
 import { useAlbums, useHousehold, usePhotos, useWaitingUploads } from "@/lib/queries";
 import { focusTargetAfter } from "@/lib/use-focus-handoff";
@@ -60,7 +62,8 @@ export function PhotosScreen(props: {
  * @param props.canDecide - Whether relatives' uploads can be approved or declined here (`approvals.decide`): an adult or
  *   admin, in the app only.
  *
- * Side effects: notes this visit in localStorage (`markSeen`), for the next one's new photos.
+ * Side effects: notes this visit in localStorage (`markSeen`), for the next one's new photos; on a display, fetches the
+ * photos beside the open one into its storage (`useKeepAhead`).
  */
 function PhotosLibrary({
   surface,
@@ -140,6 +143,12 @@ function PhotosLibrary({
     caption: photo.caption,
     credit: credit(photo),
   }));
+  // The open photo is the viewer's own to fetch, and mustn't go to make room for the ones beside it.
+  useKeepAhead(
+    surface === "display" ? "viewer" : undefined,
+    besideOpen(viewer, open),
+    viewer.filter((photo) => photo.id === open).map((photo) => photo.displayUrl),
+  );
   // Hiding is an adult's; a display asks for a PIN first (MEM-1).
   const mayManage = canDelete || requestPin !== undefined;
   const guarded = (run: () => void) => {

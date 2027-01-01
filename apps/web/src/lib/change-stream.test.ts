@@ -16,6 +16,7 @@ import {
   refusedForCredentials,
   requestRefresh,
 } from "./change-stream";
+import { waitForRetry } from "./image-retry";
 import { queryKeys } from "./query-keys";
 
 describe("applyChangeNotice", () => {
@@ -159,6 +160,18 @@ describe("applyChangeNotice", () => {
       await applyChangeNotice(client, { entities: [entity] });
       expect(client.getQueryState(range)?.isInvalidated, entity).toBe(true);
     }
+  });
+});
+
+describe("images that failed", () => {
+  it("PHO-4: ask again on an Immich or a photo notice, and on no other", async () => {
+    const ask = vi.fn();
+    const stop = waitForRetry(ask);
+    await applyChangeNotice(new QueryClient(), { entities: ["event", "album"] });
+    expect(ask).not.toHaveBeenCalled();
+    await applyChangeNotice(new QueryClient(), { entities: ["immich"] });
+    expect(ask).toHaveBeenCalledTimes(1);
+    stop();
   });
 });
 

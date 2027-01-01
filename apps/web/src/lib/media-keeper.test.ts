@@ -23,6 +23,8 @@ interface Asked {
 
 let asked: Asked[];
 let forgotten: boolean;
+/** What the store was told to forget, each call's addresses. */
+let dropped: (readonly string[])[];
 let keeper: MediaKeeper;
 
 // What was asked for so far, in order.
@@ -38,6 +40,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   asked = [];
   forgotten = true;
+  dropped = [];
   // As keepMedia does: it ends with the test's answer, or as stopped once it's told to stop.
   const keep: typeof keepMedia = (address, options) =>
     new Promise((resolve) => {
@@ -50,7 +53,11 @@ beforeEach(() => {
       };
       asked.push({ address, spare: options?.spare ?? [], answer: finish });
     });
-  keeper = new MediaKeeper({ keep, forget: () => Promise.resolve(forgotten) });
+  const forget = (gone: readonly string[]) => {
+    dropped.push(gone);
+    return Promise.resolve(forgotten);
+  };
+  keeper = new MediaKeeper({ keep, forget });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -70,13 +77,14 @@ describe("the keeper", () => {
     expect(addresses()).toEqual([still("a"), still("b"), clip("c"), still("d")]);
   });
 
-  it("serves the screensaver before Home's card, and that before the next screensaver", async () => {
+  it("PHO-4: serves the open viewer first, then the screensaver, Home's card, and the next screensaver", async () => {
     keeper.want("next-screensaver", [still("n")]);
     keeper.want("home", [still("h")]);
     keeper.want("screensaver", [still("s")]);
+    keeper.want("viewer", [still("v")]);
     keeper.start();
-    for (let turn = 0; turn < 3; turn += 1) await answer({ outcome: "kept" });
-    expect(addresses()).toEqual([still("s"), still("h"), still("n")]);
+    for (let turn = 0; turn < 4; turn += 1) await answer({ outcome: "kept" });
+    expect(addresses()).toEqual([still("v"), still("s"), still("h"), still("n")]);
   });
 
   it("keeps what's about to be shown from making room for the rest", () => {
@@ -239,5 +247,59 @@ describe("a picture that doesn't draw", () => {
     keeper.want("screensaver", [clip("c")]);
     keeper.start();
     expect(addresses()).toEqual([clip("c")]);
+  });
+});
+
+describe("a photo that was hidden", () => {
+  it("PHO-4: is dropped from the storage, every file of it, without stopping another download", async () => {
+    keeper.want("home", [still("a")]);
+    keeper.start();
+    await keeper.drop([still("gone"), clip("gone")]);
+    expect(dropped).toEqual([[still("gone"), clip("gone")]]);
+    await answer({ outcome: "kept" });
+    expect(addresses()).toEqual([still("a")]);
+  });
+
+  // A clip whose turn came carries on though nobody wants it any more, so nothing else would stop it.
+  it("PHO-4: has its download stopped, and the next one started", async () => {
+    keeper.want("screensaver", [clip("gone")]);
+    keeper.start();
+    keeper.want("screensaver", [still("a")], [still("b")]);
+    expect(addresses()).toEqual([clip("gone")]);
+    await keeper.drop([clip("gone")]);
+    expect(addresses()).toEqual([clip("gone"), still("a")]);
+  });
+
+  // Stopped while it's being written, a download still ends as kept: dropped before that, the photo would be back.
+  it("SECURITY: is dropped only once its download has ended, and isn't taken for kept", async () => {
+    let finish: (result: KeepResult) => void = () => undefined;
+    const order: string[] = [];
+    const keep = vi.fn(
+      () =>
+        new Promise<KeepResult>((resolve) => {
+          finish = (result) => {
+            order.push("written");
+            resolve(result);
+          };
+        }),
+    );
+    const late = new MediaKeeper({
+      keep,
+      forget: () => {
+        order.push("forgotten");
+        return Promise.resolve(true);
+      },
+    });
+    late.want("home", [still("a")]);
+    late.start();
+    const gone = late.drop([still("a")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual([]);
+    finish({ outcome: "kept" });
+    await gone;
+    expect(order).toEqual(["written", "forgotten"]);
+    // Still wanted, as by a card whose own list is older: asked for again, which the server refuses if it was hidden.
+    late.want("home", [still("a")]);
+    expect(keep).toHaveBeenCalledTimes(2);
   });
 });

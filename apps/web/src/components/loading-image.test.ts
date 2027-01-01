@@ -1,5 +1,5 @@
 // loading-image.test.ts: every image the app draws goes through LoadingImage, so none shows a blank box or a broken
-// picture while it loads on a slow connection.
+// picture while it loads on a slow connection; and the images that don't still report a failure.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -58,5 +58,12 @@ describe("images", () => {
   it("TEL-2: reports the slideshow's failed photos and clips, which LoadingImage never sees", () => {
     const source = code(readFileSync(join(SRC, "components/photos/photo-slideshow.tsx"), "utf8"));
     expect(source.match(/reportImageFailure\(/g)).toHaveLength(2);
+  });
+
+  // An avatar that fails shows the member's buddy, emoji, or initial, so nobody would know it had.
+  it("TEL-2: reports a failed avatar, which asks again as other images do", () => {
+    const source = code(readFileSync(join(SRC, "components/member-avatar.tsx"), "utf8"));
+    expect(source).toContain("reportImageFailure(src)");
+    expect(source).toContain("useImageRetry(failed");
   });
 });

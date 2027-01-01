@@ -2,9 +2,10 @@
 // and the tap that ends it.
 "use client";
 
-import { apiFetch, MAX_PHOTO_PAGE, photosResponseSchema, type Photo } from "@app/shared";
+import { ApiError, apiFetch, MAX_PHOTO_PAGE, photosResponseSchema, type Photo } from "@app/shared";
 import { useQueries } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { mediaKeeper } from "@/lib/media-keeper";
 import { queryKeys } from "@/lib/query-keys";
 import { screensaverDue, type ScreensaverInputs } from "./screensaver";
 
@@ -27,13 +28,14 @@ const MAX_PAGES = 10;
 export const SCREENSAVER_LEAVE_MS = 3_000;
 
 /**
- * Every page of one source, newest first, up to `MAX_PAGES`.
+ * Every page of one source, newest first, up to `MAX_PAGES`. An album that has gone has none: a display's settings keep
+ * its id, and a list that only ever failed would keep showing its photos, or hold up hearing which others left.
  *
  * @param album - The album, or null for the whole library.
  * @param signal - Aborts the requests.
  * @param fetchImpl - The fetch to use; tests pass a fake.
- * @returns The photos.
- * @throws {ApiError} When a page fails; the query keeps what it had.
+ * @returns The photos; none for an album that has gone.
+ * @throws {ApiError} When a page fails otherwise; the query keeps what it had.
  */
 export async function allPhotos(
   album: string | null,
@@ -48,12 +50,34 @@ export async function allPhotos(
       query: { limit: MAX_PHOTO_PAGE, after, ...(album === null ? {} : { album }) },
       signal,
       fetch: fetchImpl,
+    }).catch((error: unknown) => {
+      // By Lantern's own code, not the 404 alone: a proxy answers 404 while Lantern restarts, and a list emptied by that
+      // would have the display delete every photo it keeps.
+      if (album !== null && error instanceof ApiError && error.code === "not_found") return null;
+      throw error;
     });
+    if (response === null) return [];
     photos.push(...response.photos);
     if (response.next === null) break;
     after = response.next;
   }
   return photos;
+}
+
+/**
+ * The files of the photos that left a list: a display drops its copies of them, since a photo mostly leaves by being
+ * hidden or taken out of its album.
+ *
+ * @param before - The list as it was.
+ * @param now - The list as it is.
+ * @returns Every address of each photo that left: both stills, and a clip's video.
+ */
+export function addressesGone(before: readonly Photo[], now: readonly Photo[]): string[] {
+  const left = new Set(now.map((photo) => photo.id));
+  return before
+    .filter((photo) => !left.has(photo.id))
+    .flatMap((photo) => [photo.displayUrl, photo.thumbUrl, photo.clipUrl])
+    .filter((address) => address !== null);
 }
 
 /**
@@ -65,13 +89,15 @@ export async function allPhotos(
  * @param albumIds - The display's chosen albums; none for the whole library.
  * @param enabled - Whether the display's screensaver is on: off, it fetches nothing.
  * @returns The photos, empty until they load.
+ *
+ * Side effects: drops a photo that left the list from the display's storage, and stops a download of it.
  */
 export function useScreensaverPhotos(
   albumIds: readonly string[],
   enabled: boolean,
 ): readonly Photo[] {
   const sources = albumIds.length === 0 ? [null] : albumIds;
-  return useQueries({
+  const { photos, complete } = useQueries({
     queries: sources.map((album) => ({
       queryKey: queryKeys.photos.screensaver(album),
       queryFn: ({ signal }: { signal: AbortSignal }) => allPhotos(album, signal),
@@ -79,15 +105,26 @@ export function useScreensaverPhotos(
     })),
     combine: (results) => {
       const seen = new Set<string>();
-      return results
+      const all = results
         .flatMap((result) => result.data ?? [])
         .filter((photo) => {
           if (seen.has(photo.id) || photo.status !== "ready" || photo.hidden) return false;
           seen.add(photo.id);
           return true;
         });
+      return { photos: all, complete: results.every((result) => result.data !== undefined) };
     },
   });
+  // Compared only once every album has answered: while a newly chosen one loads, the list is missing photos that haven't
+  // left. The first list may be the one kept from before a reload, so a photo hidden while the display was off goes too.
+  const beforeRef = useRef<readonly Photo[]>([]);
+  useEffect(() => {
+    if (!complete) return;
+    const gone = addressesGone(beforeRef.current, photos);
+    beforeRef.current = photos;
+    if (gone.length > 0) void mediaKeeper.drop(gone);
+  }, [photos, complete]);
+  return photos;
 }
 
 /**

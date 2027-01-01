@@ -1,7 +1,8 @@
-// viewer-photo.test.ts: the photo viewer keeps its photo by id, across refetches that add or drop photos around it.
+// viewer-photo.test.ts: the photo viewer keeps its photo by id, across refetches that add or drop photos around it, and
+// a display fetches the ones beside it.
 
 import { describe, expect, it } from "vitest";
-import { steppedPhotoId, viewerIndex } from "./viewer-photo";
+import { besideOpen, steppedPhotoId, viewerIndex } from "./viewer-photo";
 
 const list = (...ids: string[]) => ids.map((id) => ({ id }));
 
@@ -41,5 +42,21 @@ describe("steppedPhotoId", () => {
     expect(steppedPhotoId(photos, "c", 1)).toBeNull();
     expect(steppedPhotoId(photos, null, 1)).toBeNull();
     expect(steppedPhotoId(photos, "gone", 1)).toBeNull();
+  });
+});
+
+describe("besideOpen", () => {
+  const photos = list("a", "b", "c").map((photo) => ({ ...photo, displayUrl: `/${photo.id}` }));
+
+  it("PHO-4: is the next photo, then the one before", () => {
+    expect(besideOpen(photos, "b")).toEqual(["/c", "/a"]);
+  });
+
+  it("PHO-4: is the one there is at either end, and nothing while closed or with the photo gone", () => {
+    expect(besideOpen(photos, "a")).toEqual(["/b"]);
+    expect(besideOpen(photos, "c")).toEqual(["/b"]);
+    expect(besideOpen(photos.slice(0, 1), "a")).toEqual([]);
+    expect(besideOpen(photos, null)).toEqual([]);
+    expect(besideOpen(photos, "gone")).toEqual([]);
   });
 });
