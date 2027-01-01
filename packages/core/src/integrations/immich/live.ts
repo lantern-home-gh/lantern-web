@@ -7,6 +7,7 @@
 
 import { UnavailableError } from "../../errors";
 import { sniffImage, type ImageType } from "../../images/sniff";
+import { Places } from "../../net/places";
 import { BodyTooLargeError, readCappedBytes } from "../../net/read-body";
 import { failure, NoAnswerError, NotImmichError } from "./failure";
 
@@ -46,59 +47,6 @@ const LIMITS: LiveLimits = {
   bytesMs: 20_000,
   pauseMs: 10_000,
 };
-
-/** A number of places, taken in the order they were asked for. */
-class Places {
-  #free: number;
-  readonly #waiting = new Set<() => void>();
-
-  /**
-   * Creates the places.
-   *
-   * @param count - How many.
-   */
-  constructor(count: number) {
-    this.#free = count;
-  }
-
-  /**
-   * Takes a place, waiting for one if none is free.
-   *
-   * @param signal - Gives up the wait.
-   * @returns Gives the place back; calling it again does nothing.
-   * @throws The signal's reason, when it aborts first.
-   */
-  async take(signal: AbortSignal): Promise<() => void> {
-    signal.throwIfAborted();
-    if (this.#free > 0) this.#free -= 1;
-    else {
-      await new Promise<void>((resolve, reject) => {
-        const turn = () => {
-          signal.removeEventListener("abort", leave);
-          resolve();
-        };
-        const leave = () => {
-          this.#waiting.delete(turn);
-          reject(signal.reason as Error);
-        };
-        this.#waiting.add(turn);
-        signal.addEventListener("abort", leave, { once: true });
-      });
-    }
-    let held = true;
-    return () => {
-      if (!held) return;
-      held = false;
-      const [next] = this.#waiting;
-      if (next === undefined) {
-        this.#free += 1;
-        return;
-      }
-      this.#waiting.delete(next);
-      next();
-    };
-  }
-}
 
 /**
  * What every live call to one Immich server shares: the places, and the pause after it didn't answer. Without the

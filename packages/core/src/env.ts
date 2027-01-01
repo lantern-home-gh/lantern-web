@@ -2,7 +2,8 @@
 // demo data, and serve the components gallery; production does none of that.
 
 // Whether the install is a kiosk (KIOSK_MODE), which opens the wall display at / instead of the desktop app, and how
-// many database connections each pool may open (APP_DB_POOL_SIZE).
+// many database connections each pool may open (APP_DB_POOL_SIZE). Also the bucket uploaded photos go in, when there is
+// one (APP_S3_*).
 
 /** The environments in `.env.example`. */
 export type AppEnv = "prod" | "dev" | "local";
@@ -66,4 +67,90 @@ export function getDbPoolSize(value: string | undefined = process.env.APP_DB_POO
     );
   }
   return size;
+}
+
+/** An S3-compatible bucket for the photos people upload, and the key that opens it (docs/integrations/s3.md). */
+export interface S3Settings {
+  /** The service's address, such as `https://<account>.r2.cloudflarestorage.com`, without a slash at its end. */
+  readonly endpoint: string;
+  readonly bucket: string;
+  readonly accessKeyId: string;
+  readonly secretAccessKey: string;
+  /** `auto`, which is R2's, when unset. */
+  readonly region: string;
+  /** What this install's keys start with, a slash at its end; empty when unset. */
+  readonly prefix: string;
+}
+
+/** What each `APP_S3_*` variable may hold, in the words of its error. */
+const S3_RULES: Readonly<Record<keyof S3Settings, readonly [string, RegExp, string]>> = {
+  endpoint: [
+    "APP_S3_ENDPOINT",
+    /^https?:\/\/[^\s/?#@]+$/i,
+    "the service's address, starting with http:// or https://, without the bucket's name or any other path",
+  ],
+  bucket: [
+    "APP_S3_BUCKET",
+    /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/,
+    "the bucket's name: 3 to 63 lowercase letters, digits, hyphens, and dots",
+  ],
+  // It goes in a header, where a comma or a slash would end it.
+  accessKeyId: [
+    "APP_S3_ACCESS_KEY_ID",
+    /^[\w+=.@-]+$/,
+    "the access key's id, as the service gave it",
+  ],
+  secretAccessKey: [
+    "APP_S3_SECRET_ACCESS_KEY",
+    /^[!-~]+$/,
+    "the secret access key, as the service gave it",
+  ],
+  region: ["APP_S3_REGION", /^[\w-]*$/, "the bucket's region, such as auto or us-east-1"],
+  // `deleted/` at the bucket's root is emptied by the bucket's own rule (#2156), so no install may live in it.
+  prefix: [
+    "APP_S3_PREFIX",
+    /^(?!deleted(?:\/|$))(?:[\w-][\w.-]*(?:\/[\w-][\w.-]*)*)?$/,
+    "a folder's name of letters, digits, hyphens, dots, and slashes, other than deleted",
+  ],
+};
+
+/**
+ * Reads `APP_S3_*`: the bucket uploaded photos go in, if this install has one. The endpoint, the bucket, and the key's
+ * two halves are set together or not at all.
+ *
+ * @param env - The variables; `process.env` by default.
+ * @returns The settings, or null with none of those four set.
+ * @throws Error naming the variables that are missing, or the one that can't be right. It never repeats a value, since
+ *   a secret may have been pasted into the wrong variable.
+ */
+export function getS3Settings(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): S3Settings | null {
+  const read = (field: keyof S3Settings) => (env[S3_RULES[field][0]] ?? "").trim();
+  const required = ["endpoint", "bucket", "accessKeyId", "secretAccessKey"] as const;
+  const missing = required.filter((field) => read(field) === "");
+  if (missing.length === required.length) return null;
+  if (missing.length > 0) {
+    const names = missing.map((field) => S3_RULES[field][0]).join(", ");
+    throw new Error(`The storage bucket is only partly set up. Set ${names} too, or none of them.`);
+  }
+  const settings = {
+    endpoint: read("endpoint").replace(/\/+$/, ""),
+    bucket: read("bucket"),
+    accessKeyId: read("accessKeyId"),
+    secretAccessKey: read("secretAccessKey"),
+    region: read("region"),
+    prefix: read("prefix").replace(/^\/+|\/+$/g, ""),
+  };
+  for (const [field, [name, pattern, rule]] of Object.entries(S3_RULES)) {
+    if (!pattern.test(settings[field as keyof S3Settings])) {
+      throw new Error(`${name} must be ${rule}.`);
+    }
+  }
+  if (!URL.canParse(settings.endpoint)) throw new Error(`APP_S3_ENDPOINT isn't an address.`);
+  return {
+    ...settings,
+    region: settings.region === "" ? "auto" : settings.region,
+    prefix: settings.prefix === "" ? "" : `${settings.prefix}/`,
+  };
 }
