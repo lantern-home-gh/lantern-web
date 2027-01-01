@@ -98,7 +98,7 @@ async function libraryPhoto(db: Db | Tx, id: string): Promise<Prisma.PhotoGetPay
 /**
  * Hides a photo for good (PHO-4): hiding is a delete's right (`records.delete`), since a hidden photo leaves every screen
  * as a deleted one does (docs/decisions/585-m6-permissions.md), and its files are deleted, so it can't be shown again
- * (docs/decisions/1209-hidden-photos-go.md). The row stays, hidden, so the sync never downloads the photo again, even
+ * (docs/decisions/1209-hidden-photos-go.md). The row stays, hidden, so the sync never shows the photo again, even
  * once it leaves the library and comes back (the sync revives the same row). Nothing changes in Immich, and captions
  * come from there, so Lantern changes none. Hiding a hidden photo again changes nothing.
  *
@@ -111,8 +111,8 @@ async function libraryPhoto(db: Db | Tx, id: string): Promise<Prisma.PhotoGetPay
  * @param patch - `hidden: true`, the only change there is.
  * @param env - The environment, for APP_DATA_DIR.
  * @returns The photo afterwards.
- * @throws NotFoundError for a missing, deleted, or recipe photo, including one the sync swapped for a larger copy while
- *   the hiding waited for its lock; ForbiddenError without the right.
+ * @throws NotFoundError for a missing, deleted, or recipe photo, including one the sync replaced while the hiding
+ *   waited for its lock; ForbiddenError without the right.
  */
 export async function updatePhoto(
   db: Db,
@@ -123,10 +123,10 @@ export async function updatePhoto(
 ): Promise<Photo> {
   authorize(principal, "records.delete");
   const updated = await db.$transaction(async (tx) => {
-    // Locked before it's read, inside the hiding's transaction: the sync's saveLarger swaps a photo for a larger copy
-    // under the old row's lock, deleting the old row softly. Read first and updated by id, a hide racing it landed on
-    // the departing row and left the new copy showing; now it waits for the swap, finds the row gone, and answers 404,
-    // so the screen refetches and shows the new copy to hide.
+    // Locked before it's read, inside the hiding's transaction: the sync gives a photo whose file changed in Immich a
+    // new row under the old one's lock, deleting the old one softly. Read first and updated by id, a hide racing it
+    // landed on the departing row and left the new one showing; now it waits for the swap, finds the row gone, and
+    // answers 404, so the screen refetches and shows the new one to hide.
     await tx.$queryRaw`SELECT id FROM photo WHERE id = ${id}::uuid FOR UPDATE`;
     const row = await libraryPhoto(tx, id);
     const photo = await tx.photo.update({ where: { id }, data: { hidden: patch.hidden } });

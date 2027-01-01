@@ -15,6 +15,7 @@ import { fromInstant } from "../db/dates";
 import { AttemptLimiter } from "../devices/elevation";
 import { ConflictError, ForbiddenError, ValidationFailedError } from "../errors";
 import { removePhotoFiles, resolvePhotoPath, writePhotoFiles } from "../files/photos";
+import type { Photo } from "../generated/prisma/client";
 import { uuidv7 } from "../ids";
 import type { makeRenditions } from "../images/process";
 import { lockConnection } from "../immich/leave";
@@ -54,7 +55,7 @@ const PICTURE_DISPLAY_SIZE = 1024;
  * @param env - The environment, for the photo directory.
  * @returns The picture's id.
  * @throws ValidationFailedError `unknown_photo` for anything else: missing, deleted, hidden, not ready, or a recipe's
- *   photo, one whose files are gone, or one Immich has once it's disconnected.
+ *   photo, one whose files are gone that Immich doesn't have either, or one Immich has once it's disconnected.
  */
 export async function pictureFor(
   db: Db,
@@ -75,31 +76,8 @@ export async function pictureFor(
   });
   if (photo === null) throw unknownPhoto();
   if (photo.source === "picture") return photo.id;
+  if (photo.storage === "immich") return namePhoto(db, photo);
   const id = uuidv7();
-  if (photo.storage === "immich") {
-    const { storage, sourceRef, sourceChecksum, width, height } = photo;
-    await db.$transaction(async (tx) => {
-      // Disconnected since the photo was read: that marked every picture Immich has, and nothing would mark this one.
-      if ((await lockConnection(tx, "share")) === null) throw unknownPhoto();
-      await tx.photo.create({
-        data: {
-          id,
-          source: "picture",
-          storage,
-          sourceRef,
-          // For the picture's ETag.
-          sourceChecksum,
-          // The address's form, as for any photo. What Immich sends is typed by its own bytes.
-          displayKey: mediaKey(id, "display", "webp"),
-          thumbKey: mediaKey(id, "thumb", "webp"),
-          width,
-          height,
-          sortedAt: fromInstant(nowInstant()),
-        },
-      });
-    });
-    return id;
-  }
   const copy = async (key: string) => {
     const parsed = parseMediaKey(key);
     if (parsed === null) throw new Error(`A photo's key isn't a media key: ${key}`);
@@ -110,12 +88,19 @@ export async function pictureFor(
   };
   // NOTE: the row read above holds no lock, so a hiding or the sync can delete the files before they're read. Their
   // absence then means the photo just left the library, the same refusal as a hidden or deleted row, not a server fault.
-  const [display, thumb] = await Promise.all([copy(photo.displayKey), copy(photo.thumbKey)]).catch(
+  const copies = await Promise.all([copy(photo.displayKey), copy(photo.thumbKey)]).catch(
     (error: unknown) => {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw unknownPhoto();
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     },
   );
+  if (copies === null) {
+    // Or the files were lost, in a restore without them, say. The library then shows the photo from Immich
+    // (photos/source.ts), so it can be chosen too. Only a sync sets a checksum: without one the asset id is made up.
+    if (photo.source === "immich" && photo.sourceChecksum !== null) return namePhoto(db, photo);
+    throw unknownPhoto();
+  }
+  const [display, thumb] = copies;
   await writePhotoFiles(id, [display, thumb], env);
   try {
     await db.photo.create({
@@ -135,6 +120,44 @@ export async function pictureFor(
     await removePhotoFiles(id, env).catch(() => undefined);
     throw error;
   }
+  return id;
+}
+
+/**
+ * A picture that names a photo Immich has, and stores nothing of it.
+ *
+ * Side effects: inserts the `picture` row.
+ *
+ * @param db - The database client.
+ * @param photo - The library photo.
+ * @returns The picture's id.
+ * @throws ValidationFailedError `unknown_photo` once Immich is disconnected or the photo has left the library.
+ */
+async function namePhoto(db: Db, photo: Photo): Promise<string> {
+  const { sourceRef, sourceChecksum, width, height } = photo;
+  const id = uuidv7();
+  await db.$transaction(async (tx) => {
+    // Disconnected since the photo was read: that marked every picture Immich has, and nothing would mark this one.
+    if ((await lockConnection(tx, "share")) === null) throw unknownPhoto();
+    const where = { id: photo.id, deletedAt: null, hidden: false };
+    if ((await tx.photo.count({ where })) === 0) throw unknownPhoto();
+    await tx.photo.create({
+      data: {
+        id,
+        source: "picture",
+        storage: "immich",
+        sourceRef,
+        // For the picture's ETag.
+        sourceChecksum,
+        // The address's form, as for any photo. What Immich sends is typed by its own bytes.
+        displayKey: mediaKey(id, "display", "webp"),
+        thumbKey: mediaKey(id, "thumb", "webp"),
+        width,
+        height,
+        sortedAt: fromInstant(nowInstant()),
+      },
+    });
+  });
   return id;
 }
 

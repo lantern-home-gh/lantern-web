@@ -1,7 +1,7 @@
 // pictures.int.test.ts: avatars, routine pictures, and rewards that name an Immich photo, against the fake Immich served
 // on 127.0.0.1 and a real database: shown while Immich has the photo, and gone, then back, as Immich says.
 
-// The sync makes no photo Immich's own yet, so the tests make the library rows a later one will. Every test builds on
+// The library's photos are made by hand, as a sync leaves them, so each can be in no chosen album. Every test builds on
 // the last, as one household's Immich would change over a few days.
 
 process.env.APP_SECRET_KEY = "0123456789abcdef0123456789abcdef";
@@ -52,7 +52,7 @@ let routineId = "";
 let now: Temporal.Instant = nowInstant();
 
 /**
- * A ready library photo Immich has, as a sync will leave it.
+ * A ready library photo Immich has, as a sync leaves it.
  *
  * @param assetId - The asset.
  * @returns Its id.
@@ -87,10 +87,7 @@ const connect = () => connectImmich(db, admin, { address: served.address, apiKey
  */
 function sync(): Promise<ImmichSyncResult> {
   now = now.add({ minutes: 1 });
-  return syncImmich(db, {
-    heicThread: new URL("../images/heic-thread.ts", import.meta.url),
-    now,
-  });
+  return syncImmich(db, { now });
 }
 
 /**
@@ -259,7 +256,9 @@ describe("pictures Immich has", () => {
     });
     await sync();
     const thumbnails = state.requests.filter((request) => request.path.endsWith("?size=thumbnail"));
+    // The face once, as the one listed photo to check the key with.
     expect(thumbnails.map((request) => request.path.split("/")[2]).sort()).toEqual([
+      "face",
       "film",
       "teeth",
     ]);

@@ -1,20 +1,16 @@
 // worker.int.test.ts: the bundled worker, run as its own process against this file's database, the way the image runs
-// it: it starts, processes jobs, syncs an Immich album's photos, logs a job that fails, and stops cleanly on SIGTERM.
+// it: it starts, processes jobs, renders relatives' photos, logs a job that fails, and stops cleanly on SIGTERM.
 
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { RESET_DEMO_QUEUE, deriveKey, encryptSecret, getDb } from "@app/core";
+import { APPROVE_UPLOAD_QUEUE, RESET_DEMO_QUEUE, getDb } from "@app/core";
 import { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  fakeImmich,
-  serveFakeImmich,
-} from "../../../packages/core/src/integrations/immich/test-support";
 import { buildHeicThread, buildWorker } from "../build";
 
 /** One parsed line of the worker's JSON log. */
@@ -28,10 +24,6 @@ interface LogLine {
 }
 
 const connectionString = String(process.env.DATABASE_URL);
-/** The fake Immich's key, the secret the worker decrypts it with, and its album. */
-const IMMICH_KEY = "worker-test-key";
-const SECRET = "0123456789abcdef0123456789abcdef";
-const IMMICH_ALBUM = "0b6a3c8e-2f0d-4c1a-9a51-6f1e2d3c4b5a";
 const db = getDb();
 let directory: string;
 let bundle: string;
@@ -230,63 +222,57 @@ describe("the worker process", () => {
   }, 60_000);
 
   // Issue #651: the local stack runs the bundle from dist/, where sharp, left out of it, didn't resolve, so no photo
-  // could be rendered. This bundle sits where that one does, the HEIC thread beside it, and syncs an Immich album
-  // from a fake server, as the image's worker would.
-  it("syncs an Immich album's photos, a HEIC through its thread too, with sharp found from beside the bundle", async () => {
+  // could be rendered. This bundle sits where that one does, the HEIC thread beside it, and approves a relative's
+  // photos (PHO-8), the one job that renders a file as a phone sent it.
+  it("renders approved photos, a HEIC through its thread too, with sharp found from beside the bundle", async () => {
     const data = await mkdtemp(join(tmpdir(), "worker-data-"));
-    const immich = fakeImmich({
-      apiKey: IMMICH_KEY,
-      albums: [{ id: IMMICH_ALBUM, name: "Camping trip" }],
-      assets: [
-        { id: "jpeg", albumIds: [IMMICH_ALBUM], original: fixture("jpeg-orientation-6.jpg") },
-        {
-          id: "heic",
-          albumIds: [IMMICH_ALBUM],
-          mimeType: "image/heic",
-          original: fixture("heic-rotated.heic"),
+    await mkdir(join(data, "uploads"));
+    const link = await db.uploadLink.create({ data: { name: "Grandma", tokenHash: "worker" } });
+    const uploads: string[] = [];
+    for (const [name, extension, mimeType] of [
+      ["jpeg-orientation-6.jpg", "jpg", "image/jpeg"],
+      ["heic-rotated.heic", "heic", "image/heic"],
+    ] as const) {
+      const id = crypto.randomUUID();
+      const file = `${id}.${extension}`;
+      const bytes = fixture(name);
+      await writeFile(join(data, "uploads", file), bytes);
+      await db.photoUpload.create({
+        data: {
+          id,
+          linkId: link.id,
+          file,
+          mimeType,
+          bytes: bytes.length,
+          decidedAt: new Date(),
         },
-        {
-          id: "png",
-          albumIds: [IMMICH_ALBUM],
-          mimeType: "image/png",
-          original: fixture("png-plain.png"),
-        },
-      ],
-    });
-    const served = await serveFakeImmich(immich.handle);
-    await db.immichServer.create({
-      data: {
-        address: served.address,
-        apiKeyEncrypted: encryptSecret(deriveKey(SECRET, "immich-api-key"), IMMICH_KEY),
-        serverVersion: "3.3.5",
-      },
-    });
-    await db.album.create({ data: { name: "Camping trip", immichAlbumId: IMMICH_ALBUM } });
-    const { child, log, waitFor } = startBundle({ APP_DATA_DIR: data, APP_SECRET_KEY: SECRET });
+      });
+      uploads.push(id);
+    }
+    const { child, log, waitFor } = startBundle({ APP_DATA_DIR: data });
     const exited = new Promise<number | null>((resolve) => {
       child.on("exit", resolve);
     });
     await waitFor("Worker started");
     const sender = await startSender();
     try {
-      // Due since the connection was made; the job's own schedule would wait for the next minute.
-      await sender.send("sync-immich", {});
+      for (const uploadId of uploads) await sender.send(APPROVE_UPLOAD_QUEUE, { uploadId });
       await expect
         .poll(
           async () =>
-            (
-              await db.photo.findMany({
-                where: { source: "immich", sourceRef: { in: ["jpeg", "heic", "png"] } },
-                select: { status: true },
-              })
-            ).map((photo) => photo.status),
+            db.photoUpload.findMany({
+              where: { linkId: link.id },
+              select: { status: true, photo: { select: { status: true, width: true } } },
+            }),
           { timeout: 30_000 },
         )
-        .toEqual(["ready", "ready", "ready"]);
+        // Each fixture is 64 pixels wide once it's the right way up.
+        .toEqual(
+          uploads.map(() => ({ status: "approved", photo: { status: "ready", width: 64 } })),
+        );
     } finally {
       await sender.stop({ graceful: false });
       child.kill("SIGTERM");
-      await served.close();
     }
     expect(await exited).toBe(0);
     await rm(data, { recursive: true, force: true });

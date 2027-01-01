@@ -20,8 +20,7 @@ enum PhotoSource {
   @@map("photo_source")
 }
 
-/// Ready to show, or failed to render (`error` says why), which nobody sees. Recipe photos and the demo's are stored
-/// ready.
+/// Ready to show, or failed (`error` says why), which nobody sees. The library's photos are made ready.
 enum PhotoStatus {
   ready
   failed
@@ -41,7 +40,8 @@ enum PhotoStorage {
   @@map("photo_storage")
 }
 
-/// A still, or a short video from Immich (PHO-7), kept as its clip (`<id>.clip.mp4`) beside the two stills of its poster.
+/// A still, or a short video from Immich (PHO-7). One stored before #2166 is its clip (`<id>.clip.mp4`) beside the two
+/// stills of its poster.
 enum PhotoKind {
   image
   video
@@ -55,23 +55,23 @@ model Photo {
   id                 String      @id @default(uuid(7)) @db.Uuid
   displayKey         String      @map("display_key") @db.VarChar(200)
   thumbKey           String      @map("thumb_key") @db.VarChar(200)
-  /// A video's renditions are its poster's, and its clip is `<id>.clip.mp4` beside them.
+  /// A video's display and thumbnail are its poster's.
   kind               PhotoKind   @default(image)
   /// A clip's length, in milliseconds; null for a still.
   durationMs         Int?        @map("duration_ms")
-  /// The display rendition's size; null for a photo that failed to render.
+  /// The display rendition's size, for a photo kept here. For one Immich has, the photo's own size as it's seen. Null
+  /// when it isn't known.
   width              Int?
   height             Int?
-  /// The longest edge the display rendition was made to fit (`displayRenditionSize` then), for an Immich photo; one cut
-  /// to it is made again, larger, once a larger display pairs (#664). Null for a photo not rendered from Immich.
+  /// The longest edge a stored Immich photo's display rendition was made to fit. Nothing reads it since #2166. It stays
+  /// for a release, so that going back to the version before still works.
   displaySize        Int?        @map("display_size")
   status             PhotoStatus @default(ready)
-  /// Why rendering failed: `unsupported`, `too_large`, or `corrupt`; also `unavailable`, an original Immich couldn't
-  /// send, tried again at each sync, or a picture Immich no longer has; and `waiting`, a photo back in a chosen album
-  /// or replaced in Immich, not yet downloaded (#1359).
+  /// Why it can't be shown: `unavailable`, a picture Immich no longer has. A library photo from before #2166 may have
+  /// another reason, from when it was downloaded, until a sync makes it ready.
   error              String?     @db.VarChar(40)
-  /// The renditions' size on disk together, for storage usage; null for a photo that failed to render, and for recipe
-  /// and demo photos stored before #605 until the worker's next start reads their files (`backfillPhotoSizes`).
+  /// The renditions' size on disk together, for storage usage; null for a photo with no files here, and for recipe and
+  /// demo photos stored before #605 until the worker's next start reads their files (`backfillPhotoSizes`).
   bytes              Int?
   takenAt            DateTime?   @map("taken_at") @db.Timestamptz(3)
   /// Where it stands in the library, newest first: when it was taken, or, without a date, when it was added.
@@ -89,9 +89,12 @@ model Photo {
   /// The source's own reference: an Immich asset id, a linked household's id for the photo, or the recipe page's image
   /// address.
   sourceRef          String?     @map("source_ref") @db.VarChar(2048)
-  /// The checksum the source gave for the photo's file when it was last fetched (an Immich original's), to tell when
-  /// the file is replaced.
+  /// The checksum Immich gives for the photo's own file, to tell when the file is replaced. Only a sync that listed the
+  /// photo sets it, so a made-up `source_ref` never has one.
   sourceChecksum     String?     @map("source_checksum") @db.VarChar(100)
+  /// Immich's hash of the preview it makes of that file (its thumbhash). A replaced file's preview comes a while after
+  /// its checksum, and a new hash shows that it has come.
+  sourceThumbhash    String?     @map("source_thumbhash") @db.VarChar(100)
   /// Whether a person sent this photo to Lantern (an avatar, a recipe's photo, or a relative's), so its bytes count
   /// toward a storage limit (HOST-1) wherever they're kept. Never for one Lantern fetched, or copied from the library.
   uploaded           Boolean     @default(false)

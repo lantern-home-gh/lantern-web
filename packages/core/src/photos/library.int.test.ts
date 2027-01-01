@@ -154,9 +154,9 @@ describe("updatePhoto", () => {
     }
   });
 
-  // #1376: the photo was read outside the hiding's transaction and updated by id, so a hide racing the sync's swap for a
-  // larger copy landed on the row that left, and the new copy stayed visible.
-  it("PHO-4: answers 404 for a photo the sync swaps for a larger copy while the hiding waits, hiding nothing", async () => {
+  // #1376: the photo was read outside the hiding's transaction and updated by id, so a hide racing the sync's swap of a
+  // file replaced in Immich landed on the row that left, and the new row stayed visible.
+  it("PHO-4: answers 404 for a photo the sync replaces while the hiding waits, hiding nothing", async () => {
     const swapped = "0190f3a0-0000-7000-8000-0000000000d1";
     await db.photo.create({
       data: {
@@ -167,7 +167,7 @@ describe("updatePhoto", () => {
         thumbKey: mediaKey(swapped, "thumb", "webp"),
       },
     });
-    // The swap, as saveLarger makes it: the old row locked, then deleted softly, held open until the hide waits for it.
+    // The swap, as the sync makes it: the old row locked and deleted softly, held open until the hide waits for it.
     // The hide starts outside the swap's callback, since a Prisma transaction begun inside it waits for it to end.
     const isLocked = Promise.withResolvers<undefined>();
     const committing = Promise.withResolvers<undefined>();

@@ -10,7 +10,7 @@
 
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { MAX_PHOTO_BYTES, nowInstant } from "@app/shared";
+import { nowInstant } from "@app/shared";
 import type { S3Settings } from "../../env";
 import { Places } from "../../net/places";
 import { BodyTooLargeError, readCappedBytes } from "../../net/read-body";
@@ -19,7 +19,7 @@ import { readPage, type S3Page } from "./listing";
 import { amzDate, authorizationFor, encodePath, encodeQuery, sha256Hex } from "./sign";
 
 /** The largest object written or read: an upload is at most 25 MB, and Lantern's own renditions are far smaller. */
-export const MAX_OBJECT_BYTES = MAX_PHOTO_BYTES;
+export const MAX_OBJECT_BYTES = 30 * 1024 * 1024;
 
 /** The largest answer read besides an object: a page of 1,000 keys is under 1 MB. */
 const MAX_XML_BYTES = 4 * 1024 * 1024;

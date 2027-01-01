@@ -47,7 +47,7 @@ export async function checkPictures(
     pictures.map(async ({ sourceRef }) => {
       if (sourceRef === null) return;
       try {
-        if (listed.get(sourceRef)?.asset.hasPreview !== true) {
+        if ((listed.get(sourceRef)?.asset.thumbhash ?? null) === null) {
           await client.openStill(sourceRef, "thumbnail");
         }
         there.push(sourceRef);

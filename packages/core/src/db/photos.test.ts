@@ -32,6 +32,7 @@ const row = (
   source: "immich",
   sourceRef: "asset-1",
   sourceChecksum: "sum",
+  sourceThumbhash: "hash",
   storage: "local",
   linkId: null,
   uploaded: false,

@@ -16,13 +16,7 @@ export const PHOTO_ERROR_CODES = ["unsupported", "too_large", "corrupt"] as cons
  */
 export const PHOTO_SOURCES = ["immich", "upload", "linked"] as const;
 
-/**
- * The largest image Lantern reads, in bytes: a phone's full-resolution HEIC or JPEG fits. An Immich original past it
- * comes as Immich's preview (PHO-2).
- */
-export const MAX_PHOTO_BYTES = 30 * 1024 * 1024;
-
-/** A still, or a short video from Immich, kept as a clip with a poster (PHO-7). */
+/** A still, or a short video from Immich, shown as a clip with a poster (PHO-7). */
 export const PHOTO_KINDS = ["image", "video"] as const;
 
 export type PhotoStatus = (typeof PHOTO_STATUSES)[number];
@@ -37,7 +31,7 @@ export const photoSchema = z.object({
   error: z.enum(PHOTO_ERROR_CODES).nullable(),
   source: z.enum(PHOTO_SOURCES),
   caption: z.string().nullable(),
-  /** When it was taken, from its EXIF; null when it doesn't say. */
+  /** When it was taken, from Immich or its EXIF; null when neither says. */
   takenAt: instantSchema.nullable(),
   createdAt: instantSchema,
   width: z.number().int().nullable(),

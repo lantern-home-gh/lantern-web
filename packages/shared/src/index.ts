@@ -1243,7 +1243,6 @@ export {
 } from "./api/albums";
 export {
   MAX_PHOTO_PAGE,
-  MAX_PHOTO_BYTES,
   PHOTO_ERROR_CODES,
   PHOTO_ORDERS,
   PHOTO_SOURCES,

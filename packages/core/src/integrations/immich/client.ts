@@ -1,18 +1,16 @@
-// client.ts: Immich's API: the server's version, the albums the key can see, an album's photos, a photo's image, and
-// an approved upload. Used by the connection test and the sync job (docs/integrations/immich.md).
+// client.ts: Immich's API: the server's version, the albums the key can see, an album's photos, and an approved
+// upload. Used by the connection test, the sync job, and the media route (docs/integrations/immich.md).
 
 // On a self-hosted install Immich's address is trusted, unlike a calendar link: an admin enters it, and it is usually
 // on the household's own network (SPEC Section 10). On a hosted one it goes through the SSRF guard (`serviceFetch`).
 // The key goes only to that host. Pictures read as a screen asks for them are in live.ts.
 
-import { MAX_PHOTO_BYTES, Temporal, type ImmichErrorCode } from "@app/shared";
+import { Temporal, type ImmichErrorCode } from "@app/shared";
 import * as z from "zod";
 import { serviceFetch } from "../../net/guarded-fetch";
 import { BodyTooLargeError, decodeText, readCappedBytes } from "../../net/read-body";
 import { failure, NoAnswerError, NotImmichError } from "./failure";
-import { liveCalls, MAX_CLIP_BYTES, sharedGate, type LiveCalls, type LiveGate } from "./live";
-
-export { MAX_CLIP_BYTES };
+import { liveCalls, sharedGate, type LiveCalls, type LiveGate } from "./live";
 
 /** The oldest major version supported: 2.0 was Immich's first stable release. */
 const MIN_MAJOR = 2;
@@ -26,20 +24,8 @@ const PAGE_SIZE = 500;
  */
 const MAX_PAGES = 100;
 
-/** The most an answer may hold, and how long it may take. */
-interface Limit {
-  readonly bytes: number;
-  readonly ms: number;
-}
-
-/** The largest JSON answer read, and how long it may take. */
-const JSON_LIMIT: Limit = { bytes: 16 * 1024 * 1024, ms: 15_000 };
-
-/** The largest image read, and how long it may take: the photo pipeline's limit, which every image goes through. */
-const IMAGE_LIMIT: Limit = { bytes: MAX_PHOTO_BYTES, ms: 60_000 };
-
-/** The largest clip kept (PHO-7), and how long its download may take. */
-const CLIP_LIMIT: Limit = { bytes: MAX_CLIP_BYTES, ms: 120_000 };
+/** The largest JSON answer read, and how long it may take in milliseconds. */
+const JSON_LIMIT = { bytes: 16 * 1024 * 1024, ms: 15_000 };
 
 /**
  * How Immich words a 400 for a record that doesn't exist or that the key may not see, as its access checks answer for
@@ -109,21 +95,16 @@ export interface ImmichAsset {
   readonly caption: string | null;
   /** The original file's SHA-1, base64: a new one means the file was replaced. */
   readonly checksum: string;
-  readonly mimeType: string | null;
-  /** The original's size in bytes; null when Immich didn't read it. */
-  readonly fileSize: number | null;
   /** Its width and height in pixels as it's seen, turned upright; null when Immich didn't read them. */
   readonly width: number | null;
   readonly height: number | null;
-  /** Whether Immich has made its preview and thumbnail; until then it answers a 404 for both. */
-  readonly hasPreview: boolean;
+  /**
+   * Immich's hash of the preview, base64. It makes the preview and the thumbnail first, so until there is one both are
+   * a 404, and after the file is replaced both are the old ones until it changes.
+   */
+  readonly thumbhash: string | null;
+  /** When Immich last changed anything about it. */
   readonly updatedAt: Temporal.Instant;
-}
-
-/** An image's bytes, as Immich sent them. */
-export interface ImmichImage {
-  readonly bytes: Uint8Array;
-  readonly contentType: string | null;
 }
 
 /** A relative's approved photo, as it goes to Immich (PHO-8). */
@@ -153,10 +134,6 @@ export interface ImmichClient extends LiveCalls {
    * past 50,000 of a type, or naming a page it named before.
    */
   albumAssets(albumId: string, options?: { readonly videos?: boolean }): Promise<ImmichAsset[]>;
-  /** A photo's preview rendition, or the original file; a video's preview is a still of it. */
-  image(assetId: string, size: "preview" | "original"): Promise<ImmichImage>;
-  /** A video's playback encoding (H.264 MP4 by default), up to {@link MAX_CLIP_BYTES}. */
-  clip(assetId: string): Promise<ImmichImage>;
   /** Uploads a photo (`asset.upload`); answers its asset's id, an existing one's for a duplicate. */
   uploadAsset(upload: ImmichUpload): Promise<string>;
   /**
@@ -199,7 +176,6 @@ const assetSchema = z.object({
   duration: z.union([z.number(), z.string()]).nullish(),
   fileCreatedAt: instant,
   checksum: z.string(),
-  originalMimeType: z.string().optional(),
   updatedAt: instant,
   isTrashed: z.boolean(),
   visibility: z.string(),
@@ -211,7 +187,6 @@ const assetSchema = z.object({
   exifInfo: z
     .object({
       description: z.string().nullish(),
-      fileSizeInByte: z.number().nullish(),
       exifImageWidth: z.number().nullish(),
       exifImageHeight: z.number().nullish(),
       orientation: z.string().nullish(),
@@ -276,7 +251,7 @@ export function createImmichClient(
           redirect: "manual",
           signal,
           headers: {
-            accept: "application/json, image/*",
+            accept: "application/json",
             ...init.headers,
             ...(init.auth === false ? {} : { "x-api-key": connection.apiKey }),
             ...(init.body === undefined ? {} : { "content-type": "application/json" }),
@@ -300,32 +275,6 @@ export function createImmichClient(
   }
 
   /**
-   * One call, its answer read whole.
-   *
-   * @param path - The path under `/api`, with its query.
-   * @param init - The method and body.
-   * @param limit - The answer's size and time limits.
-   * @returns The successful response's bytes and type.
-   */
-  async function call(
-    path: string,
-    init: CallInit,
-    limit: Limit,
-  ): Promise<{ bytes: Uint8Array; contentType: string | null }> {
-    const response = await send(path, init, AbortSignal.timeout(limit.ms));
-    try {
-      return {
-        bytes: await readCappedBytes(response, limit.bytes),
-        contentType: response.headers.get("content-type"),
-      };
-    } catch (error) {
-      if (!(error instanceof BodyTooLargeError)) throw failure("immich_unreachable");
-      // The cause tells the sync that the file is too large, rather than any other bad answer.
-      throw Object.assign(failure("immich_bad_response"), { cause: error });
-    }
-  }
-
-  /**
    * A call whose answer is JSON, parsed with a schema.
    *
    * @param schema - What the answer must be.
@@ -334,10 +283,18 @@ export function createImmichClient(
    * @returns The parsed answer.
    */
   async function json<T>(schema: z.ZodType<T>, path: string, init: CallInit = {}): Promise<T> {
-    const { bytes, contentType } = await call(path, init, JSON_LIMIT);
+    const response = await send(path, init, AbortSignal.timeout(JSON_LIMIT.ms));
+    let bytes: Uint8Array;
+    try {
+      bytes = await readCappedBytes(response, JSON_LIMIT.bytes);
+    } catch (error) {
+      throw failure(
+        error instanceof BodyTooLargeError ? "immich_bad_response" : "immich_unreachable",
+      );
+    }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(decodeText(bytes, contentType));
+      parsed = JSON.parse(decodeText(bytes, response.headers.get("content-type")));
     } catch {
       throw failure("immich_bad_response");
     }
@@ -414,19 +371,6 @@ export function createImmichClient(
       return assets;
     },
 
-    image: (assetId, size) =>
-      call(
-        size === "preview"
-          ? `/assets/${encodeURIComponent(assetId)}/thumbnail?size=preview`
-          : `/assets/${encodeURIComponent(assetId)}/original`,
-        {},
-        IMAGE_LIMIT,
-      ),
-
-    // Immich's encoding for playback, never the original: an iPhone's HEVC or a camera's own format may not play in
-    // a display's browser.
-    clip: (assetId) =>
-      call(`/assets/${encodeURIComponent(assetId)}/video/playback`, {}, CLIP_LIMIT),
     uploadAsset: async (upload) => {
       // Immich 2.x requires `deviceAssetId` and `deviceId`; 3.x dropped them and ignores unknown fields, so both get
       // them (docs/integrations/immich.md).
@@ -523,10 +467,11 @@ export function durationMsOf(duration: number | string | null | undefined): numb
 function toAsset(asset: z.output<typeof assetSchema>): ImmichAsset {
   const caption = asset.exifInfo?.description?.trim() ?? "";
   // Immich's EXIF sizes are the file's own, before its orientation turns it: 5 to 8 are quarter turns.
-  const exif = [asset.exifInfo?.exifImageWidth ?? null, asset.exifInfo?.exifImageHeight ?? null];
+  const exif = [asset.exifInfo?.exifImageWidth, asset.exifInfo?.exifImageHeight];
   if (/^[5-8]$/.test(asset.exifInfo?.orientation ?? "")) exif.reverse();
-  const [exifWidth = null, exifHeight = null] = exif;
-  const sized = (asset.width ?? 0) > 0 && (asset.height ?? 0) > 0;
+  const measured = [[asset.width, asset.height], exif].find((size) =>
+    size.every((edge) => (edge ?? 0) > 0),
+  );
   return {
     id: asset.id,
     kind: asset.type === "VIDEO" ? "video" : "image",
@@ -534,11 +479,9 @@ function toAsset(asset: z.output<typeof assetSchema>): ImmichAsset {
     takenAt: asset.fileCreatedAt,
     caption: caption === "" ? null : caption,
     checksum: asset.checksum,
-    mimeType: asset.originalMimeType ?? null,
-    fileSize: asset.exifInfo?.fileSizeInByte ?? null,
-    width: sized ? (asset.width ?? null) : exifWidth,
-    height: sized ? (asset.height ?? null) : exifHeight,
-    hasPreview: (asset.thumbhash ?? null) !== null,
+    width: measured?.[0] ?? null,
+    height: measured?.[1] ?? null,
+    thumbhash: asset.thumbhash ?? null,
     updatedAt: asset.updatedAt,
   };
 }

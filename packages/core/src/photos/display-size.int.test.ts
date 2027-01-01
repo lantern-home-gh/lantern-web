@@ -1,8 +1,8 @@
 // display-size.int.test.ts: the display rendition sized by the screens paired displays report, against a real database
 // and data directory.
 
-// A reported screen sizes the next photo's rendition; the size stays within 1920 and 3840 px; a revoked display no
-// longer counts; a display reporting the same screen again writes nothing; and its record carries the screen.
+// A reported screen sizes the next stored photo's rendition; the size stays within 1920 and 3840 px; a revoked display
+// no longer counts; a display reporting the same screen again writes nothing; and its record carries the screen.
 
 import { DEFAULT_DISPLAY_PERMISSIONS } from "@app/shared";
 import sharp from "sharp";
@@ -107,7 +107,7 @@ describe("the display rendition", () => {
           .jpeg()
           .toBuffer(),
       );
-      // Rendered as the Immich sync renders each photo: at the size the displays ask for now.
+      // Rendered as an approved upload is: at the size the displays ask for now.
       const rendered = async () => {
         const { display } = await renderPhoto(bytes, {
           heicThread,

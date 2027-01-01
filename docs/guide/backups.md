@@ -57,7 +57,7 @@ An export isn't for restoring Lantern. Use the backups for that ([Restoring a ba
 
 2. Under **Warning**, choose how full the disk may get before admins are warned, under **Warn when storage is**, such as **90% full**.
 
-Past that, admins see **Disk** and how full it is at the top of the app. Once the disk is full, Lantern can't save backups or photos. To free space, choose fewer Immich albums ([Photos](use/photos.md)), turn off short videos, or make room on the server.
+Past that, admins see **Disk** and how full it is at the top of the app. Once the disk is full, Lantern can't save backups or photos. To free space, make room on the server. Photos from Immich take none there, apart from copies an earlier version made. Choosing fewer Immich albums ([Photos](use/photos.md)) deletes the copies of their photos.
 
 If your household is hosted by Lantern Home, you see how much room uploaded photos take instead ([below](#room-for-uploaded-photos)).
 

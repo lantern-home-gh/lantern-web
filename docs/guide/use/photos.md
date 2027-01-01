@@ -13,21 +13,25 @@ Lantern shows the family's photos on Home, in **Photos**, and on the wall displa
 
 ## Connect Immich
 
-1. In Immich, open **Account Settings → API Keys**, and make a key for Lantern. Give it the permissions `album.read`, `asset.read`, `asset.view`, and `asset.download`, or all of them. Copy the key.
+1. In Immich, open **Account Settings → API Keys**, and make a key for Lantern. Give it the permissions `album.read`, `asset.read`, and `asset.view`, or all of them. Copy the key.
 2. In Lantern's sidebar, under **Settings**, choose **Integrations**.
 3. Under **Immich**, type your Immich server's address into **Server address**, such as `http://immich.local:2283`.
 4. Paste the key into **API key**.
 5. Choose **Test and save**.
 
-   Lantern checks the address and key, then says "Connected to" your server, with Immich's version.
+   Lantern checks the address, and that the key may show photos. Then it says "Connected to" your server, with Immich's version.
 
 6. Under **Albums to show**, turn on each album the family should see.
 
    Within a few minutes, the albums' photos show in **Photos**.
 
-Lantern copies the chosen albums' photos, sized for its screens, and checks Immich for changes every 15 minutes. Choose **Sync now** to check straight away. A photo removed from Immich, or from a chosen album, leaves Lantern too. Lantern never changes or deletes anything in Immich.
+Lantern checks Immich for changes every 15 minutes. Choose **Sync now** to check straight away. A new photo shows after the next check, or a few minutes later if Immich is still making its preview. A photo removed from Immich, or from a chosen album, leaves Lantern too. Lantern never changes or deletes anything in Immich.
 
-To bring in short videos too, turn on **Short videos**. Videos of 30 seconds or less play muted in Photos and on the wall display. Longer ones are left out.
+The photos stay in Immich. Lantern gets each one from there when a screen shows it, so Immich has to be running. While it's down, a screen shows the photos its device has kept, and an empty square for the rest. A wall display keeps the most, so its screensaver carries on.
+
+To bring in short videos too, turn on **Short videos**. Videos of 30 seconds or less play muted in Photos and on the wall display. Longer ones are left out. A new video can take 10 minutes or more to show, which gives Immich time to convert it.
+
+**For sharper photos on a 4K screen,** make Immich's previews larger. In Immich, open **Administration → Settings → Image Settings → Preview Settings**, and set **Resolution** to **4K**. New photos then come larger. For the ones already there, run **Generate Thumbnails** for all photos in Immich's job list. A device that has kept a smaller one can go on showing it for some time.
 
 ## Look at the photos
 
@@ -42,7 +46,7 @@ To bring in short videos too, turn on **Short videos**. Videos of 30 seconds or 
 
 A video shows a play badge and its length, and plays when you open it.
 
-**Hide a photo for good:** adults can open a photo, choose **Hide**, then **Hide** again. It leaves every screen, and Lantern deletes its copy, so it can't come back in Lantern. Nothing changes in Immich.
+**Hide a photo for good:** adults can open a photo, choose **Hide**, then **Hide** again. It leaves every screen, and it can't come back in Lantern. If Lantern has a copy of it, the copy is deleted. Nothing changes in Immich.
 
 Home's **Photos** card plays recent photos as a slideshow ([Home](home.md)). The wall display's screensaver shows the albums its settings choose ([Using a wall display](displays.md#the-screensaver)).
 
@@ -100,7 +104,9 @@ Approved photos go:
 
 - **Test and save fails.** Check the address opens Immich in a browser on the same network, and that the key has the permissions in step 1. Lantern says what Immich answered.
 - **Photos says "No photos yet."** No albums are chosen yet, or the first sync is still running. Turn on albums under **Albums to show**, and choose **Sync now**.
-- **A photo is missing.** It isn't in a chosen album, or it was hidden. Photos Lantern can't read are left out.
+- **A photo is missing.** It isn't in a chosen album, or it was hidden. A photo Immich can't make a preview of is left out too.
+- **Photos show as empty squares.** Immich is down, or Lantern can't reach it. Check that Immich opens at the address in **Settings → Integrations**. The photos show again once it does.
+- **Immich says the key lacks a permission.** The key may list photos but not show them. Make a new key with the permissions in step 1, and paste it under **Immich** in **Settings → Integrations**. Until then, the photos in Lantern stay as they were at the last sync that worked.
 - **"This link doesn't work any more."** The relative's link expired or was revoked. Make them a new one.
 - **An approved photo doesn't appear.** With Immich, it shows after the next sync. Choose **Sync now**. If it went back to **Sent by family** with a reason, choose an album under **Where family uploads go**, or check the key's three extra permissions.
 - **"This photo is in Immich's trash."** Someone deleted the same photo in Immich, and Immich won't add it a second time. Restore it from the trash in Immich, then choose **Approve** again. If it was deleted on purpose, choose **Decline**.

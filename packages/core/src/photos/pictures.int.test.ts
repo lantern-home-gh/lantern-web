@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { mediaKey, nowInstant } from "@app/shared";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb } from "../db";
 import { AttemptLimiter } from "../devices/elevation";
 import { ForbiddenError } from "../errors";
@@ -154,6 +154,34 @@ describe("pictures", () => {
     });
     expect(existsSync(dirname(resolvePhotoPath(row.displayKey)))).toBe(false);
     expect(await pictureFor(db, picture)).toBe(picture);
+  });
+
+  // The library shows such a photo from Immich, so it can be chosen there.
+  it("PHO-1: names a stored photo whose files were lost, if a sync ever had it", async () => {
+    await immichPhoto();
+    const photo = await libraryPhoto();
+    const sourceChecksum = "sum-lost";
+    await db.photo.update({ where: { id: photo }, data: { sourceChecksum } });
+    await removePhotoFiles(photo);
+    const member = await updateMember(db, admin, maya, { avatarPhotoId: photo });
+    expect(
+      await db.photo.findUniqueOrThrow({ where: { id: member.avatarPhotoId ?? "" } }),
+    ).toMatchObject({
+      source: "picture",
+      storage: "immich",
+      sourceRef: `asset-${photo}`,
+      sourceChecksum,
+      bytes: null,
+    });
+    // Hiding deletes the files too, and a photo hidden since it was read isn't lost.
+    const hidden = await libraryPhoto();
+    await db.photo.update({ where: { id: hidden }, data: { sourceChecksum } });
+    await removePhotoFiles(hidden);
+    const stale = await db.photo.findUniqueOrThrow({ where: { id: hidden } });
+    await db.photo.update({ where: { id: hidden }, data: { hidden: true } });
+    const reading = vi.spyOn(db.photo, "findFirst").mockResolvedValueOnce(stale);
+    await expect(pictureFor(db, hidden)).rejects.toMatchObject({ code: "unknown_photo" });
+    reading.mockRestore();
   });
 
   it("PHO-1: refuses a photo Immich has when it's disconnected meanwhile, or its picture would never be marked", async () => {

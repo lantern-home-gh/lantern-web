@@ -26,7 +26,6 @@ Every call but the version sends the key in the **`x-api-key`** header (the `api
 |`album.read`|`GET /albums`|
 |`asset.read`|`POST /search/metadata`, and `GET /assets/{id}` for approved uploads|
 |`asset.view`|`GET /assets/{id}/thumbnail`, and `GET /assets/{id}/video/playback` for short videos|
-|`asset.download`|`GET /assets/{id}/original`|
 
 For approved uploads (PHO-8), a key that should take them also needs:
 
@@ -79,9 +78,8 @@ One album's photos, a page at a time (`size` 500 of the allowed 1 to 1000), with
 |`fileCreatedAt`|date-time (UTC)|yes, as when it was taken: Immich's own order, from the photo's EXIF when it has one|
 |`exifInfo.description`|string or null|yes, as the caption; blank is none|
 |`checksum`|base64 SHA-1|yes, to notice a replaced file|
-|`originalMimeType`|string|yes|
-|`updatedAt`|date-time|yes|
-|`thumbhash`|base64 string or null|whether Immich has made the preview and thumbnail (`hasPreview`); until then both are a 404|
+|`updatedAt`|date-time|yes, for how long a photo has waited (Syncing, below)|
+|`thumbhash`|base64 string or null|yes, a hash of the preview: null until Immich has made the preview and thumbnail, which are a 404 until then, and another one once a replaced file's preview is made|
 |`width`, `height`|integers or null, from 2.5|yes, the size as it's seen|
 |`exifInfo.exifImageWidth`, `exifImageHeight`, `orientation`|numbers and a string, or null|the size where the two above are missing: the file's own, swapped for an orientation of 5 to 8|
 |`isTrashed`|boolean|trashed ones are skipped|
@@ -91,19 +89,15 @@ Trashed photos aren't returned unless `withDeleted` asks for them, which Lantern
 
 ### `GET /assets/{id}/thumbnail?size=preview`
 
-Immich's preview rendition (by default 1440 px on the long side, JPEG), as bytes (`application/octet-stream` in the document; the real type is in `content-type`). `size` is also `thumbnail` (250 px, WebP by default) or `fullsize`, which may redirect to the original, so Lantern never asks for it. Immich makes both without the photo's metadata, its location included. A photo it hasn't made them of yet is a plain 404.
-
-### `GET /assets/{id}/original`
-
-The file as it was uploaded: JPEG, HEIC, PNG, or a camera's raw format.
+Immich's preview rendition (by default 1440 px on the short side, JPEG), as bytes (`application/octet-stream` in the document; the real type is in `content-type`). `size` is also `thumbnail` (250 px, WebP by default) or `fullsize`, which may redirect to the original, so Lantern never asks for it. Immich makes both without the photo's metadata, its location included. A photo it hasn't made them of yet is a plain 404.
 
 ### `GET /assets/{id}/video/playback`
 
-A video's encoding for playback (operation `playAssetVideo`, `asset.view`, `application/octet-stream` in the document): Immich's transcode, H.264 in MP4 by default, or the original when Immich judged it playable as it is. Lantern keeps this, never `/original`, since an iPhone's HEVC or a camera's own format may not play in a display's browser. A video's `thumbnail?size=preview` is a still from it, which Lantern renders as the clip's poster. The same in 2.0, 3.0, and 3.3.5. It answers byte ranges as any file Immich sends does (Express's `sendFile`): a 206 with `Content-Range`. Past the end, Immich turns Express's 416 into an error of its own, a 500 in 2.0.0 and a 404 in 3.3.5, but leaves `Content-Range: bytes */<size>` on it, so Lantern reads that header as a 416.
+A video's encoding for playback (operation `playAssetVideo`, `asset.view`, `application/octet-stream` in the document): Immich's transcode, H.264 in MP4 by default, or the original when Immich judged it playable as it is. Lantern never asks for `/original`, since an iPhone's HEVC or a camera's own format may not play in a display's browser. A video's `thumbnail?size=preview` is a still from it, shown as the clip's poster. The same in 2.0, 3.0, and 3.3.5. It answers byte ranges as any file Immich sends does (Express's `sendFile`): a 206 with `Content-Range`. Past the end, Immich turns Express's 416 into an error of its own, a 500 in 2.0.0 and a 404 in 3.3.5, but leaves `Content-Range: bytes */<size>` on it, so Lantern reads that header as a 416.
 
 ### Live pictures and clips
 
-`openStill` and `openClip` (`packages/core/src/integrations/immich/live.ts`, #2162) read one picture or clip as a screen asks for it, for the connection test and the media route, which passes them on (`packages/core/src/photos/source.ts`, `docs/decisions/2164-immich-pictures-live.md`). The route asks after its own checks, and never for a HEAD or a 304. Until #2166 it asks only for a synced photo whose file is missing here, and for a picture that names an Immich photo (below).
+`openStill` and `openClip` (`packages/core/src/integrations/immich/live.ts`, #2162) read one picture or clip as a screen asks for it, for the connection test, each sync's check, and the media route, which passes them on (`packages/core/src/photos/source.ts`, `docs/decisions/2164-immich-pictures-live.md`). The route asks after its own checks, and never for a HEAD or a 304. It asks for every photo the sync added since #2166, for one stored here before that whose file is missing, and for a picture that names an Immich photo (below).
 
 - A still is read whole, up to 15 MB, and its type comes from its first bytes (JPEG, PNG, GIF, WebP, or AVIF), never from Immich's `content-type`. Anything else is `immich_bad_response`. The media route answers `immich_unreachable` instead when a web page or a redirect to another host comes back, since a proxy's sign-in page is no fault of Lantern's.
 - A clip is a stream of the range asked for, written again from its numbers. The answer's `Content-Range` must be that range, or a shorter part of it from the same start. An answer that ignores the range comes back as the whole clip. It must be a video type, start with an MP4 `ftyp` box when it holds the clip's start, and be within 100 MB, and it's passed on as `video/mp4`. A clip cut short ends in an error, never normally, so no browser keeps half of one. The route sends it without an ETag and with `no-cache`, since Immich plays a video's own file until it has made its encoding.
@@ -129,9 +123,25 @@ While Immich is connected, an approved upload goes there (`runUploadApproval` in
 
 ## Syncing
 
-The worker's `sync-immich` job keeps the library in step (`packages/core/src/immich/sync.ts`, `docs/decisions/604-immich-sync.md`). Each sync asks for the album list, then each linked album's photos, and only then changes Lantern: a chosen album the list lacks is unchosen, album links follow Immich, and a photo in no chosen album leaves, its files with it. A new photo is downloaded once and rendered, and its checksum kept (and downloaded again, larger, when a larger display pairs, `docs/decisions/664-larger-renditions.md`): its original when Lantern reads the type (`originalMimeType`) and it is within 30 MB and 25 megapixels by `exifInfo`'s `fileSizeInByte`, `exifImageWidth`, and `exifImageHeight`, and otherwise the preview. A download that fails while the server still answers its version is the photo's failure, tried again at the next sync; an answer over 30 MB is the only one taken for a file too large. A healthy server is synced every 15 minutes; a failing one waits 15 minutes, doubling up to four hours, and its code shows in Settings → Integrations. Later changes in Immich follow (`docs/decisions/684-sync-follows-immich.md`): a chosen album's name; a photo's caption (`description`) and date (`fileCreatedAt`); a file replaced in Immich (a new `checksum`), which comes again under a new id; and an original Lantern couldn't read, which is tried once more from the preview.
+The worker's `sync-immich` job keeps the library in step (`packages/core/src/immich/sync.ts`, `docs/decisions/604-immich-sync.md`, `2166-immich-list-only.md`). It keeps the list and downloads no picture. Each sync asks for the album list, then each linked album's photos, then one listed photo's thumbnail, and only then changes Lantern. The thumbnail is there to notice a key that has lost `asset.view`: that sync fails with `immich_unauthorized` and changes nothing. Up to three photos are tried, picked by chance each time, since one whose file Immich lost fails by itself.
 
-Short videos (PHO-7, #936) are off until an admin turns them on in Settings → Integrations (`PATCH /api/v1/integrations/immich` with `videos`, which brings the next sync forward). While on, each linked album is searched a second time for `VIDEO`s. A video of 30 seconds or less (`MAX_CLIP_MS`) is kept: its preview rendered as the poster's display and thumbnail stills, and its playback encoding stored beside them as `<id>.clip.mp4`, checked to start with an MP4 `ftyp` box and to be within 100 MB (`MAX_CLIP_BYTES`). Its row is `kind: "video"` with `duration_ms`, and its bytes include the clip. A longer video, or one without a length, is never downloaded, and how many the last sync left out shows under the switch (`skipped_videos`). A playback over 100 MB or not an MP4 is kept as failed, seen by nobody. Turned off, the next sync lists photos alone, so the clips leave the library as any photo no chosen album holds does, their files with them. A clip's poster is never made larger for a larger display.
+A chosen album the list lacks is unchosen, album links follow Immich, and a photo in no chosen album leaves. A healthy server is synced every 15 minutes. A failing one waits 15 minutes, doubling up to four hours, and its code shows in Settings → Integrations. A chosen album's name follows Immich, and so do a photo's caption (`description`), date (`fileCreatedAt`), size, and length (`docs/decisions/684-sync-follows-immich.md`).
+
+A photo joins once Immich can show it, and a replaced file's new picture once Immich has made it:
+
+|What changed in Immich|Lantern waits for|
+|---|---|
+|A new photo|a `thumbhash`|
+|A new video|a `thumbhash`, and 10 minutes since `updatedAt`, since Immich plays the file as it was sent until it has encoded it and nothing it answers says which one that is|
+|A file replaced (a new `checksum`)|another `thumbhash`, or a day since `updatedAt`. The photo then gets a new id, and so a new address|
+
+While a photo that changed in the last hour waits, the next sync comes within a minute. One that waits longer, such as a file Immich can't read, is looked at every 15 minutes.
+
+How Immich replaces a file was read in its source at `v2.0.0` and `v3.3.5` on 2027-01-01, and not tried on a server. In 2.x, `PUT /assets/{id}/original` changes the checksum at once. The old preview and `thumbhash` stay until the job that makes new ones has written the files, and that job sets the hash last. 3.0 removed the call, so there a photo's checksum no longer changes.
+
+Short videos (PHO-7, #936) are off until an admin turns them on in Settings → Integrations (`PATCH /api/v1/integrations/immich` with `videos`, which brings the next sync forward). While on, each linked album is searched a second time for `VIDEO`s. A video of 30 seconds or less (`MAX_CLIP_MS`) joins as `kind: "video"` with `duration_ms`. A longer one, or one without a length, is left out, and how many the last sync left out shows under the switch (`skipped_videos`). Turned off, the next sync lists photos alone, so the clips leave the library as any photo no chosen album holds does.
+
+Photos and clips stored here before #2166 keep their files, and show from them, until #2167. One whose file is lost shows from Immich (`docs/decisions/2164-immich-pictures-live.md`).
 
 Avatars, routine pictures, and rewards' pictures can name a photo in Immich (`storage` `immich`, #2165, `docs/decisions/2165-immich-picture-references.md`), which may be in no chosen album by then. After reading the albums, each sync asks for the thumbnail of every such photo it didn't list (`checkPictures` in `packages/core/src/immich/pictures.ts`). A thumbnail makes the picture ready. `immich_not_found` makes it unavailable, but only if `GET /server/version` then answers, since a proxy sends a 404 for everything while Immich is stopped. Any other failure changes nothing and doesn't fail the sync. Immich goes on sending a trashed photo's thumbnail until its trash is emptied. Disconnecting makes them all unavailable, and the first sync after connecting again brings back those Immich has.
 
@@ -142,8 +152,6 @@ Avatars, routine pictures, and rewards' pictures can name a photo in Immich (`st
 |A JSON answer|16 MB, 15 seconds|
 |A live still|15 MB (`MAX_STILL_BYTES`), 10 seconds to begin and 20 for the body|
 |A live clip|100 MB (`MAX_CLIP_BYTES`), 10 seconds to begin and 20 for each next piece|
-|An image the sync downloads|30 MB (`MAX_PHOTO_BYTES`), 60 seconds|
-|A video's playback|100 MB (`MAX_CLIP_BYTES`), 120 seconds|
 
 Every failure is an `UnavailableError` (502 from a route) with one of these codes. For a picture, `immich_not_found` is a 404 instead.
 
@@ -155,11 +163,11 @@ Every failure is an `UnavailableError` (502 from a route) with one of these code
 |`immich_unsupported`|a server older than 2.0|
 |`immich_bad_response`|a 404 for the version or the album list, which every Immich answers, so the address is something else's (a mistyped name that wildcard DNS sends to a proxy, #2100); any other status, a redirect to another host or from HTTPS to HTTP, an answer over its limit, or one that doesn't parse|
 
-Immich's access checks answer a record that doesn't exist, or that the key may not see, with **400** `{"message": "Not found or no album.read access"}` (or `asset.view` for a preview), not 404; only `GET /assets/{id}/original` answers a plain 404. Seen on 3.3.5 (below), so Lantern reads that message as `immich_not_found`.
+Immich's access checks answer a record that doesn't exist, or that the key may not see, with **400** `{"message": "Not found or no album.read access"}` (or `asset.view` for a preview), not 404. Seen on 3.3.5 (below), so Lantern reads that message as `immich_not_found`.
 
 ## Checked against a real server
 
-On 2026-10-22 the client ran against Immich 3.3.5 in a throwaway local Docker stack (the release's `docker-compose.yml` without machine learning), with a key holding only the four permissions above: the version, the album list, an album of a JPEG with a description, a HEIC, and a PNG (both search forms, and the cursor and page numbers with a page size of 2), the preview (JPEG) and the original (HEIC), a wrong key (401), an address ending in `/api/`, and a missing album and photo (the 400s above). Taken-at dates came from the files' EXIF. The same day, the sync (#604) brought that album's three photos in once from their originals, JPEG, HEIC, and PNG, with the JPEG's description as its caption, and a second sync downloaded nothing.
+On 2026-10-22 the client ran against Immich 3.3.5 in a throwaway local Docker stack (the release's `docker-compose.yml` without machine learning), with a key holding the permissions above and `asset.download`, which Lantern needed then: the version, the album list, an album of a JPEG with a description, a HEIC, and a PNG (both search forms, and the cursor and page numbers with a page size of 2), the preview (JPEG) and the original (HEIC), a wrong key (401), an address ending in `/api/`, and a missing album and photo (the 400s above). Taken-at dates came from the files' EXIF. The same day, the sync (#604) brought that album's three photos in once from their originals, JPEG, HEIC, and PNG, with the JPEG's description as its caption, and a second sync downloaded nothing. Since #2166 the sync downloads none, and that version hasn't been run against a real server.
 
 ## Tests
 

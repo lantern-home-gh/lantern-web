@@ -74,7 +74,7 @@ Skip this if you're restoring on the same computer and the photos are fine.
    sudo rm -rf data/photos && sudo cp -a /media/usb/data/photos data/photos
    ```
 
-A photo whose file is missing shows as a blank square. Nothing else breaks, and Lantern fetches Immich's photos again at its next sync.
+A photo whose file is missing shows as a blank square, and nothing else breaks. Photos from Immich aren't affected, because Lantern shows them from Immich.
 
 ## Start Lantern
 

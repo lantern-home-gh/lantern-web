@@ -2,13 +2,12 @@
 // while it succeeds, at once after connecting or linking an album, and later while it fails.
 
 import { getDb, syncDueImmich } from "@app/core";
-import { HEIC_THREAD } from "./heic";
 import type { JobDefinition } from "./job";
 
 export const syncImmichJob: JobDefinition = {
   queue: "sync-immich",
   plan: "photos",
-  // Every minute, so a newly linked album's photos start arriving within a minute; a run with nothing due reads one
+  // Every minute, so a newly linked album's photos show within a minute; a run with nothing due reads one
   // row and calls nothing.
   cron: "* * * * *",
   /**
@@ -19,8 +18,8 @@ export const syncImmichJob: JobDefinition = {
    * Network calls and side effects: as {@link syncDueImmich}.
    */
   async run(_data, logger) {
-    const result = await syncDueImmich(getDb(), { heicThread: HEIC_THREAD, logger });
-    if (result !== null && (result.added > 0 || result.left > 0 || result.enlarged > 0)) {
+    const result = await syncDueImmich(getDb(), { logger });
+    if (result !== null && (result.added > 0 || result.left > 0)) {
       logger.info(result, "Synced Immich");
     }
   },

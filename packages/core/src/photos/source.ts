@@ -117,7 +117,7 @@ export async function openPicture(
     case "linked": {
       const file = await openFile(key);
       if (file !== null) return file;
-      // Only a sync that fetched the photo keeps a checksum, so Immich had this one. A demo photo, or an upload from
+      // Only a sync that listed the photo keeps a checksum, so Immich had this one. A demo photo, or an upload from
       // before #653, is an `immich` row too, but its asset id is made up and no server should be asked about it.
       if (photo.source !== "immich" || photo.sourceChecksum === null) {
         throw new NotFoundError("The picture's file is missing.");

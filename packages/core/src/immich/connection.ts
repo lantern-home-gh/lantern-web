@@ -19,7 +19,6 @@ import { NotFoundError, UnavailableError, ValidationFailedError } from "../error
 import { removePhotoFiles } from "../files/photos";
 import {
   createImmichClient,
-  type ImmichAlbum,
   type ImmichClient,
   type ImmichVersion,
 } from "../integrations/immich/client";
@@ -91,15 +90,14 @@ function toView(row: ViewRow): ImmichConnectionView {
 
 /**
  * Turns Short videos on or off (PHO-7) and brings the next sync forward, so clips come, or go, within a minute. Off,
- * the next sync lists photos alone, so the clips kept so far leave the library with their files, as photos no chosen
- * album holds do.
+ * the next sync lists photos alone, so the clips leave the library, as photos no chosen album holds do.
  *
  * Side effects: sets `immich_server.videos` and `next_sync_at`, audits `immich.videos`, and publishes an `immich`
  * notice.
  *
  * @param db - The database client.
  * @param principal - Admins only (`settings.manage`).
- * @param videos - Whether to keep clips.
+ * @param videos - Whether to show clips.
  * @returns The connection, syncing.
  * @throws ForbiddenError for anyone but an admin; NotFoundError while Immich isn't connected.
  */
@@ -259,27 +257,28 @@ async function storedKey(db: Db, key: Buffer, address: string): Promise<string |
 }
 
 /**
- * Checks that a key may show pictures (`asset.view`), by asking for an album cover's thumbnail. A key without it
- * lists every album and photo, so Lantern would look connected while each picture failed. Up to three covers are
- * tried, since one whose file Immich lost fails by itself and says nothing against the key.
+ * Checks that a key may show pictures (`asset.view`), by asking for a photo's thumbnail, as saving the connection and
+ * each sync do. A key without it lists every album and photo, so Lantern would look connected while each picture
+ * failed. Each photo given is tried until one answers, since one whose file Immich lost fails by itself and says
+ * nothing against the key.
  *
- * With no cover to ask for, as in a new Immich or one with only empty albums, it asks for a photo that doesn't exist:
+ * With none to ask for, as in a new Immich or one with only empty albums, it asks for a photo that doesn't exist:
  * Immich checks the key's permissions before it looks for the photo, so a 403 still refuses the key, and anything else
- * lets the connection be made, since there is no picture to show yet.
+ * passes, since there is no picture to show yet.
  *
- * @param client - The client to test.
- * @param albums - The albums the key sees.
- * @throws UnavailableError `immich_unauthorized` for a key that may not; with covers, the last one's code when each
- *   failed. `immich_not_found` is no failure: the cover is trashed or not made yet, and the key was let through.
+ * @param client - The client.
+ * @param assetIds - A few photos Immich should have pictures of.
+ * @throws UnavailableError `immich_unauthorized` for a key that may not; with photos, the last one's code when each
+ *   failed. `immich_not_found` is no failure: the photo is trashed or its thumbnail isn't made yet, and the key was let
+ *   through.
  */
-async function checkMayShowPictures(
+export async function checkMayShowPictures(
   client: ImmichClient,
-  albums: readonly ImmichAlbum[],
+  assetIds: readonly string[],
 ): Promise<void> {
-  const covers = new Set(albums.flatMap((album) => album.thumbnailAssetId ?? []));
   let failed: UnavailableError | undefined;
   // A version 4 UUID, the form Immich's ids have, so its own validation lets it by.
-  for (const id of covers.size === 0 ? [crypto.randomUUID()] : [...covers].slice(0, 3)) {
+  for (const id of assetIds.length === 0 ? [crypto.randomUUID()] : assetIds) {
     try {
       await client.openStill(id, "thumbnail");
       return;
@@ -289,7 +288,7 @@ async function checkMayShowPictures(
       failed = error;
     }
   }
-  if (covers.size > 0 && failed !== undefined) throw failed;
+  if (assetIds.length > 0 && failed !== undefined) throw failed;
 }
 
 /**
@@ -332,7 +331,8 @@ export async function connectImmich(
   let version: ImmichVersion;
   try {
     version = await client.version();
-    await checkMayShowPictures(client, await client.albums());
+    const covers = (await client.albums()).flatMap((album) => album.thumbnailAssetId ?? []);
+    await checkMayShowPictures(client, [...new Set(covers)].slice(0, 3));
   } catch (error) {
     // The address or key the admin entered is at fault, so it is a 422 with Immich's code rather than a 502.
     if (error instanceof UnavailableError) {
@@ -434,7 +434,7 @@ export async function connectedClient(
  *
  * Side effects: deletes the `immich_server` row, sets `deleted_at` on the linked albums and the Immich photos, marks
  * Immich's pictures unavailable (`dropPictures`, with its notices), audits `immich.disconnect`, publishes `immich`,
- * `album`, and `photo` notices, and then removes those photos' files.
+ * `album`, and `photo` notices, and then removes the files of those photos that are stored here.
  *
  * @param db - The database client.
  * @param principal - Admins only (`settings.manage`).
@@ -469,6 +469,6 @@ export async function disconnectImmich(
     await publishChange(tx, ["immich", "album", "photo"], [id]);
     return left;
   });
-  // Once committed: a photo chosen again later is downloaded again (PHO-1).
+  // Once committed, since files can't roll back: a photo chosen again later shows from Immich (PHO-1).
   for (const photoId of leaving) await removePhotoFiles(photoId, env);
 }

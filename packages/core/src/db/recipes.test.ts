@@ -156,6 +156,7 @@ describe("toRecipePhoto", () => {
     source: "recipe" as const,
     sourceRef: null,
     sourceChecksum: null,
+    sourceThumbhash: null,
     storage: "local" as const,
     linkId: null,
     uploaded: false,

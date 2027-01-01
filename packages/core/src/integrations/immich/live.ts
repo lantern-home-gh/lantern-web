@@ -14,7 +14,7 @@ import { failure, NoAnswerError, NotImmichError } from "./failure";
 /** The largest still read: Immich's previews are a few hundred KB, and up to eight are held in memory at once. */
 export const MAX_STILL_BYTES = 15 * 1024 * 1024;
 
-/** The largest clip passed on or kept (PHO-7). */
+/** The largest clip passed on (PHO-7). */
 export const MAX_CLIP_BYTES = 100 * 1024 * 1024;
 
 /** How many at once, and how long each step may take, in milliseconds. */

@@ -203,7 +203,8 @@ export async function linkImmichAlbum(
  * album can be unlinked while Immich is down or gone.
  *
  * Side effects: sets the album's `deleted_at` and those photos' (`leaveUnlinkedPhotos`), audits `immich.unlink`, and
- * publishes `album`, `immich`, and `photo` notices; then, once that has committed, removes the photos' files.
+ * publishes `album`, `immich`, and `photo` notices; then, once that has committed, removes the files of
+ * those stored here.
  *
  * @param db - The database client.
  * @param principal - Admins only (`settings.manage`).
@@ -240,6 +241,6 @@ export async function unlinkImmichAlbum(
     await publishChange(tx, ["album", "immich", "photo"], [album.id, ...left]);
     return left;
   });
-  // Once committed, since files can't roll back: a photo whose album is chosen again is downloaded again (PHO-1).
+  // Once committed, since files can't roll back: a photo whose album is chosen again shows from Immich (PHO-1).
   for (const photoId of leaving) await removePhotoFiles(photoId, env);
 }

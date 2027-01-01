@@ -1,32 +1,24 @@
 // sync.int.test.ts: the Immich sync against the fake Immich, a real database, and a real data directory: photos arrive
-// once, follow their albums, leave (an album unchosen too), and come back, and a failing server backs off.
+// once with nothing stored, follow their albums and their files, leave, and come back, and a failing server backs off.
 
 // Every test builds on the last, as one household's Immich would change over a few days.
 
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname } from "node:path";
-import {
-  DEFAULT_DISPLAY_PERMISSIONS,
-  MAX_PHOTO_BYTES,
-  nowInstant,
-  type Temporal,
-} from "@app/shared";
-import sharp from "sharp";
+import { mediaKey, nowInstant, type Temporal } from "@app/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb } from "../db";
-import { reportScreen } from "../devices/devices";
 import { fromInstant, toInstant } from "../db/dates";
-import { resolvePhotoPath } from "../files/photos";
+import { resolvePhotoPath, writePhotoFiles } from "../files/photos";
 import { fakeImmich, type FakeAsset } from "../integrations/immich/test-support";
 import { getIntegrationsStatus } from "../integrations/status";
 import { listPhotos } from "../photos/library";
 import type { Principal } from "../principal";
 import { linkImmichAlbum, unlinkImmichAlbum } from "./albums";
 import { connectImmich, disconnectImmich } from "./connection";
-import { syncDueImmich, syncImmich, type ImmichSyncOptions } from "./sync";
+import { syncDueImmich, syncImmich } from "./sync";
 
 const db = getDb();
-const heicThread = new URL("../images/heic-thread.ts", import.meta.url);
 const SECRET = "0123456789abcdef0123456789abcdef";
 const KEY = "immich-key";
 const CAMPING = "0b6a3c8e-2f0d-4c1a-9a51-6f1e2d3c4b5a";
@@ -46,23 +38,13 @@ let camping = "";
 let beach = "";
 
 /**
- * A fixture's bytes.
- *
- * @param name - Its file name under images/fixtures.
- * @returns The bytes.
- */
-const fixture = (name: string) =>
-  new Uint8Array(readFileSync(new URL(`../images/fixtures/${name}`, import.meta.url)));
-
-/**
  * Syncs, a minute after the last sync.
  *
- * @param extra - Options besides the fake's fetch, the secret, and the HEIC thread.
  * @returns What the sync did.
  */
-function sync(extra: Partial<ImmichSyncOptions> = {}) {
+function sync() {
   now = now.add({ minutes: 1 });
-  return syncImmich(db, { fetch: immich.fetch, secret: SECRET, heicThread, now, ...extra });
+  return syncImmich(db, { fetch: immich.fetch, secret: SECRET, now });
 }
 
 /**
@@ -110,17 +92,51 @@ async function photoOf(assetId: string) {
 const instantOf = (date: Date | null) => (date === null ? null : toInstant(date));
 
 /**
- * The image requests the fake has had.
+ * Makes a synced photo one that was downloaded before the sync kept only the list: its files here, at the size they
+ * were made, and no hash of Immich's preview.
  *
- * @returns Their paths.
+ * @param assetId - The asset.
+ * @returns Its row.
  */
-const imageRequests = () =>
-  immich.state.requests.filter(
-    (request) =>
-      request.path.startsWith("/assets/") &&
-      // Connecting asks for one thumbnail, to check the key, and the sync for none.
-      !request.path.endsWith("?size=thumbnail"),
-  );
+async function storedHere(assetId: string) {
+  const { id } = await db.photo.findFirstOrThrow({
+    where: { sourceRef: assetId, deletedAt: null },
+  });
+  await writePhotoFiles(id, [
+    { key: mediaKey(id, "display", "webp"), bytes: Uint8Array.from([1, 2, 3]) },
+    { key: mediaKey(id, "thumb", "webp"), bytes: Uint8Array.from([4]) },
+  ]);
+  return db.photo.update({
+    where: { id },
+    data: {
+      storage: "local",
+      width: 1920,
+      height: 1440,
+      displaySize: 1920,
+      bytes: 4,
+      sourceThumbhash: null,
+    },
+  });
+}
+
+/**
+ * Whether a photo has files in the data directory.
+ *
+ * @param photo - Its row, or its asset's live one.
+ * @returns True for any file.
+ */
+const isStored = (photo: { displayKey: string } | null) =>
+  existsSync(dirname(resolvePhotoPath(photo?.displayKey ?? "")));
+
+/**
+ * The minutes from the last sync to the next.
+ *
+ * @returns They, as a fraction.
+ */
+async function minutesToNext(): Promise<number> {
+  const { nextSyncAt } = await db.immichServer.findFirstOrThrow();
+  return (toInstant(nextSyncAt).epochMilliseconds - now.epochMilliseconds) / 60_000;
+}
 
 beforeAll(async () => {
   await db.household.create({ data: { name: "Rivera", timezone: "Europe/London" } });
@@ -141,283 +157,188 @@ afterAll(async () => {
 });
 
 describe("syncImmich", () => {
-  it("PHO-1, PHO-2: an album's photos arrive once, from their originals, with Immich's caption and date", async () => {
+  it("PHO-1: an album's photos arrive once, with Immich's caption, date, and size, and nothing stored", async () => {
     put(
       {
         id: "jpeg",
         albumIds: [CAMPING],
-        original: fixture("jpeg-orientation-6.jpg"),
         description: " Tent up ",
         fileCreatedAt: "2031-02-14T09:30:00.000Z",
+        // On its side: seen upright, it's 3000 by 4000.
+        width: 4000,
+        height: 3000,
+        orientation: "6",
       },
-      {
-        id: "heic",
-        albumIds: [CAMPING],
-        original: fixture("heic-rotated.heic"),
-        mimeType: "image/heic",
-      },
-      { id: "png", albumIds: [CAMPING], original: fixture("png-plain.png"), mimeType: "image/png" },
-      {
-        id: "webp",
-        albumIds: [CAMPING],
-        original: fixture("webp-plain.webp"),
-        mimeType: "image/webp",
-      },
+      { id: "heic", albumIds: [CAMPING] },
+      { id: "png", albumIds: [CAMPING] },
+      { id: "webp", albumIds: [CAMPING] },
+      { id: "shell", albumIds: [BEACH] },
     );
-    expect(await sync()).toEqual({
-      outcome: "synced",
-      added: 4,
-      left: 0,
-      remaining: 0,
-      enlarged: 0,
-      larger: 0,
-    });
-    expect(imageRequests().map((request) => request.path)).toEqual(
-      ["jpeg", "heic", "png", "webp"].map((id) => `/assets/${id}/original`),
-    );
+    immich.state.requests.length = 0;
+    expect(await sync()).toEqual({ outcome: "synced", added: 5, left: 0 });
+    // Of the photos themselves, the sync asks for one thumbnail, to check the key.
+    const pictures = immich.state.requests.filter(({ path }) => path.startsWith("/assets/"));
+    expect(pictures.map(({ path }) => path.split("?")[1])).toEqual(["size=thumbnail"]);
     const jpeg = await photoOf("jpeg");
     expect(jpeg).toMatchObject({
       status: "ready",
+      storage: "immich",
       caption: "Tent up",
       albumIds: [camping],
       hidden: false,
       sourceChecksum: "sum-jpeg",
+      width: 3000,
+      height: 4000,
+      bytes: null,
     });
-    // Immich's date, not the one in the file's EXIF (2031-07-14).
     expect(jpeg?.takenAt?.toISOString()).toBe("2031-02-14T09:30:00.000Z");
     expect(jpeg?.sortedAt.toISOString()).toBe("2031-02-14T09:30:00.000Z");
-    // The JPEG is 48×64 on its side; upright, it is 64×48, as every fixture is.
-    for (const id of ["jpeg", "heic", "png", "webp"]) {
-      const photo = await photoOf(id);
-      expect([photo?.width, photo?.height]).toEqual([64, 48]);
-      expect(existsSync(resolvePhotoPath(photo?.displayKey ?? ""))).toBe(true);
-      expect(existsSync(resolvePhotoPath(photo?.thumbKey ?? ""))).toBe(true);
-    }
+    expect(isStored(jpeg)).toBe(false);
     const server = await db.immichServer.findFirstOrThrow();
     expect(instantOf(server.lastSyncedAt)?.equals(now)).toBe(true);
-    expect(toInstant(server.nextSyncAt).equals(now.add({ minutes: 15 }))).toBe(true);
+    expect(await minutesToNext()).toBe(15);
 
-    // A second sync downloads nothing and changes nothing.
-    const ids = (await db.photo.findMany({ orderBy: { id: "asc" } })).map((photo) => photo.id);
-    const requests = imageRequests().length;
-    expect(await sync()).toEqual({
-      outcome: "synced",
-      added: 0,
-      left: 0,
-      remaining: 0,
-      enlarged: 0,
-      larger: 0,
-    });
-    expect(imageRequests()).toHaveLength(requests);
-    expect((await db.photo.findMany({ orderBy: { id: "asc" } })).map((photo) => photo.id)).toEqual(
-      ids,
-    );
+    // A second sync changes nothing.
+    const rows = await db.photo.findMany({ orderBy: { id: "asc" } });
+    expect(await sync()).toEqual({ outcome: "synced", added: 0, left: 0 });
+    expect(await db.photo.findMany({ orderBy: { id: "asc" } })).toEqual(rows);
   });
 
-  // PHO-2: Lantern renders an original it can read within the limits, and Immich's preview for anything else.
-  it("PHO-2: a raw file, a panorama, and an original over 30 MB arrive as Immich's preview; an unreadable one fails alone", async () => {
-    const preview = fixture("jpeg-orientation-6.jpg");
-    put(
-      { id: "unreadable", albumIds: [BEACH], bytes: new Uint8Array([1, 2, 3]) },
-      {
-        id: "huge",
-        albumIds: [BEACH],
-        original: new Uint8Array(MAX_PHOTO_BYTES + 1),
-        preview,
-      },
-      {
-        id: "broken",
-        albumIds: [BEACH],
-        mimeType: "image/heic",
-        original: fixture("heic-truncated.heic"),
-      },
-      { id: "raw", albumIds: [BEACH], mimeType: "image/x-canon-cr2", preview },
-      { id: "pano", albumIds: [BEACH], width: 20_000, height: 2_000, preview },
-    );
-    const before = imageRequests().length;
-    expect(await sync()).toEqual({
-      outcome: "synced",
-      added: 3,
-      left: 0,
-      remaining: 0,
-      enlarged: 0,
-      larger: 0,
-    });
-    expect(await photoOf("unreadable")).toMatchObject({
-      status: "failed",
-      error: "unsupported",
-      albumIds: [beach],
-    });
-    expect(await photoOf("broken")).toMatchObject({ status: "failed", error: "corrupt" });
-    for (const id of ["huge", "raw", "pano"]) {
-      expect(await photoOf(id)).toMatchObject({ status: "ready", width: 64, height: 48 });
-    }
-    // Never fetched: the raw file's and the panorama's originals, which Immich's own figures rule out.
-    const asked = imageRequests()
-      .slice(before)
-      .map((request) => request.path);
-    expect(
-      asked.filter((path) => path.startsWith("/assets/raw/") || path.startsWith("/assets/pano/")),
-    ).toEqual(["/assets/raw/thumbnail?size=preview", "/assets/pano/thumbnail?size=preview"]);
-    // The unreadable original is tried once more, from its preview (#684), and then never again.
-    const requests = imageRequests().length;
+  it("PHO-1: a photo waits until Immich has made its preview, looked for within a minute while it's new", async () => {
+    put({ id: "fresh", albumIds: [CAMPING], hasPreview: false, updatedAt: now.toString() });
+    expect(await sync()).toMatchObject({ outcome: "synced", added: 0 });
+    expect(await photoOf("fresh")).toBeNull();
+    expect(await minutesToNext()).toBeLessThanOrEqual(1);
+    put({ id: "fresh", albumIds: [CAMPING], updatedAt: now.toString() });
+    expect(await sync()).toMatchObject({ added: 1 });
+    expect(await photoOf("fresh")).toMatchObject({ status: "ready" });
+    expect(await minutesToNext()).toBe(15);
+
+    // A file Immich can't read never gets one, and mustn't keep the sync coming back.
+    const old = now.subtract({ hours: 2 }).toString();
+    put({ id: "unreadable", albumIds: [CAMPING], hasPreview: false, updatedAt: old });
+    expect(await sync()).toMatchObject({ added: 0 });
+    expect(await minutesToNext()).toBe(15);
+    // One it can't make again doesn't take away a photo that shows.
+    put({ id: "fresh", albumIds: [CAMPING], hasPreview: false, updatedAt: old });
+    expect(await sync()).toMatchObject({ added: 0, left: 0 });
+    expect(await photoOf("fresh")).toMatchObject({ status: "ready" });
+  });
+
+  // The album is larger than a statement takes, so its photos are written in pieces.
+  it("PHO-1: a large album arrives in one sync, and follows Immich in one", async () => {
+    const ids = Array.from({ length: 1_100 }, (_, index) => `many-${String(index)}`);
+    put(...ids.map((id) => ({ id, albumIds: [BEACH] })));
+    expect(await sync()).toMatchObject({ added: 1_100 });
+    put(...ids.map((id) => ({ id, albumIds: [BEACH], description: `It's "${id}" \\ ✓` })));
     await sync();
-    expect(
-      imageRequests()
-        .slice(requests)
-        .map((request) => request.path),
-    ).toEqual(["/assets/broken/thumbnail?size=preview"]);
-    await sync();
-    expect(imageRequests()).toHaveLength(requests + 1);
-    // Out of the fake and the database, so the counts below are unchanged.
-    immich.state.assets = immich.state.assets.filter(
-      (asset) => !["huge", "raw", "pano"].includes(asset.id),
-    );
-    await db.photo.deleteMany({ where: { sourceRef: { in: ["huge", "raw", "pano"] } } });
+    expect((await photoOf("many-0"))?.caption).toBe('It\'s "many-0" \\ ✓');
+    expect((await photoOf("many-1099"))?.caption).toBe('It\'s "many-1099" \\ ✓');
+    immich.state.assets = immich.state.assets.filter((asset) => !ids.includes(asset.id));
+    expect(await sync()).toMatchObject({ left: 1_100 });
+    await db.photo.deleteMany({ where: { sourceRef: { in: ids } } });
   });
 
   it("PHO-1: a photo in two albums is one photo in both, and leaves only once it is in neither", async () => {
-    put({ id: "png", albumIds: [CAMPING, BEACH], original: fixture("png-plain.png") });
-    const id = (await photoOf("png"))?.id;
+    put({ id: "png", albumIds: [CAMPING, BEACH] });
+    const { id } = await storedHere("png");
     expect(await sync()).toMatchObject({ added: 0, left: 0 });
     expect(await photoOf("png")).toMatchObject({ id, albumIds: [camping, beach].sort() });
 
-    put({ id: "png", albumIds: [BEACH], original: fixture("png-plain.png") });
+    put({ id: "png", albumIds: [BEACH] });
     expect(await sync()).toMatchObject({ added: 0, left: 0 });
     expect(await photoOf("png")).toMatchObject({ id, albumIds: [beach] });
 
-    // Removed from its last album, or trashed in Immich: it leaves, and its files go.
+    // Removed from its last album, or trashed in Immich: it leaves, and a stored one's files go.
+    expect(isStored(await photoOf("png"))).toBe(true);
     put({ id: "png", albumIds: [] }, { id: "webp", albumIds: [CAMPING], isTrashed: true });
     expect(await sync()).toMatchObject({ added: 0, left: 2 });
     expect(await photoOf("png")).toBeNull();
     expect(await photoOf("webp")).toBeNull();
     const gone = await db.photo.findFirstOrThrow({ where: { id } });
     expect(gone.deletedAt).not.toBeNull();
-    expect(existsSync(resolvePhotoPath(gone.displayKey))).toBe(false);
+    expect(isStored(gone)).toBe(false);
     expect(await db.albumPhoto.count({ where: { photoId: id } })).toBe(0);
   });
 
-  // PHO-4: a hide is Lantern's own, and lasts however often the photo leaves and comes back; it deleted the photo's
-  // files for good, so the photo is never downloaded again (#1209).
-  it("PHO-1, PHO-4: a photo back in a chosen album returns as the same photo, still hidden, never downloaded", async () => {
+  // PHO-4: a hide is Lantern's own, and lasts however often the photo leaves and comes back (#1209).
+  it("PHO-1, PHO-4: a photo back in a chosen album is the same photo, shown from Immich, or still hidden", async () => {
     const id = (await photoOf("jpeg"))?.id ?? "";
     await db.photo.update({ where: { id }, data: { hidden: true } });
-    const { displayKey } = await db.photo.findUniqueOrThrow({ where: { id } });
-    // Taken out of its album in Immich, then put back.
+    const stored = await storedHere("heic");
+    // Taken out of their album in Immich, then put back.
     inAlbums("jpeg");
-    expect(await sync()).toMatchObject({ left: 1 });
-    expect(await photoOf("jpeg")).toBeNull();
-    expect(existsSync(resolvePhotoPath(displayKey))).toBe(false);
-    const requests = imageRequests().length;
-    inAlbums("jpeg", CAMPING);
-    expect(await sync()).toMatchObject({ added: 0, left: 0 });
-    expect(await photoOf("jpeg")).toMatchObject({ id, hidden: true, albumIds: [camping] });
-    expect(existsSync(resolvePhotoPath(displayKey))).toBe(false);
-    expect(imageRequests()).toHaveLength(requests);
-
-    // Its album unchosen, then chosen again: every photo in it comes back the same way, only the shown one downloaded.
-    await db.album.update({ where: { id: camping }, data: { deletedAt: fromInstant(now) } });
+    inAlbums("heic");
     expect(await sync()).toMatchObject({ left: 2 });
-    await db.album.update({ where: { id: camping }, data: { deletedAt: null } });
+    expect(await photoOf("jpeg")).toBeNull();
+    expect(isStored(stored)).toBe(false);
+    inAlbums("jpeg", CAMPING);
+    inAlbums("heic", CAMPING);
     expect(await sync()).toMatchObject({ added: 1, left: 0 });
-    expect(await photoOf("jpeg")).toMatchObject({ id, hidden: true });
-    expect(await photoOf("heic")).toMatchObject({ status: "ready", albumIds: [camping] });
+    expect(await photoOf("jpeg")).toMatchObject({ id, hidden: true, albumIds: [camping] });
+    // Its files went when it left, so it's Immich's to show now.
+    expect(await photoOf("heic")).toMatchObject({
+      id: stored.id,
+      status: "ready",
+      storage: "immich",
+      bytes: null,
+      displaySize: null,
+      albumIds: [camping],
+    });
 
     // However long ago it left, while its row is kept, the same row comes back.
     const png = await db.photo.findFirstOrThrow({ where: { sourceRef: "png" } });
     const old = now.subtract({ hours: 40 * 24 });
     await db.photo.update({ where: { id: png.id }, data: { deletedAt: fromInstant(old) } });
-    put({ id: "png", albumIds: [CAMPING], original: fixture("png-plain.png") });
+    put({ id: "png", albumIds: [CAMPING] });
     expect(await sync()).toMatchObject({ added: 1 });
     expect((await photoOf("png"))?.id).toBe(png.id);
   });
 
-  it("PHO-1: an original Immich can't send fails alone, is tried again after new photos, and arrives once it can", async () => {
-    put(
-      { id: "offline", albumIds: [CAMPING], original: fixture("png-plain.png") },
-      { id: "fresh", albumIds: [CAMPING], original: fixture("webp-plain.webp") },
-    );
-    // A file in an external library that is offline answers 500, while Immich answers everything else.
-    immich.state.fail = { path: "/assets/offline/original", status: 500 };
-    expect(await sync()).toEqual({
-      outcome: "synced",
-      added: 1,
-      left: 0,
-      remaining: 0,
-      enlarged: 0,
-      larger: 0,
-    });
-    const id = (await photoOf("offline"))?.id;
-    expect(await photoOf("offline")).toMatchObject({ status: "failed", error: "unavailable" });
-    expect(await photoOf("fresh")).toMatchObject({ status: "ready" });
-    expect(await db.immichServer.findFirstOrThrow()).toMatchObject({
-      failures: 0,
-      errorCode: null,
-    });
-    const { photos } = await listPhotos(db, admin, { limit: 100 });
-    expect(photos.map((photo) => photo.id)).not.toContain(id);
-
-    // A proxy's rate limit isn't a file too large. The next sync takes the new photo first, then tries again.
-    immich.state.fail = { path: "/assets/offline/original", status: 429 };
-    put({ id: "newer", albumIds: [CAMPING], original: fixture("webp-plain.webp") });
-    const requests = imageRequests().length;
-    expect(await sync()).toEqual({
-      outcome: "synced",
-      added: 1,
-      left: 0,
-      remaining: 0,
-      enlarged: 0,
-      larger: 0,
-    });
-    expect(
-      imageRequests()
-        .slice(requests)
-        .map((request) => request.path),
-    ).toEqual(["/assets/newer/original", "/assets/offline/original"]);
-    expect(await photoOf("offline")).toMatchObject({ id, status: "failed", error: "unavailable" });
-
-    immich.state.fail = null;
-    expect(await sync()).toMatchObject({ outcome: "synced", added: 1 });
-    expect(await photoOf("offline")).toMatchObject({ id, status: "ready", error: null, width: 64 });
-  });
-
-  it("PHO-1: Immich going away while photos download stops the sync and keeps nothing of the photo it was on", async () => {
-    put({ id: "later", albumIds: [CAMPING], original: fixture("png-plain.png") });
-    // The listing answers; from the first download on, nothing does.
-    let away = false;
-    const goingAway: typeof fetch = (input, init) => {
-      away ||= (input instanceof Request ? input.url : input.toString()).includes("/assets/");
-      return away ? Promise.reject(new TypeError("fetch failed")) : immich.fetch(input, init);
-    };
-    expect(await sync({ fetch: goingAway })).toEqual({
-      outcome: "failed",
-      added: 0,
-      left: 0,
-      remaining: 1,
-      enlarged: 0,
-      larger: 0,
-    });
-    expect(await photoOf("later")).toBeNull();
+  // A key like this lists everything, so without the check Settings would say all is well while no picture showed.
+  it("PHO-1: a key that may no longer show pictures fails the sync, which changes nothing", async () => {
+    const library = () =>
+      Promise.all([
+        db.photo.findMany({ orderBy: { id: "asc" } }),
+        db.album.findMany({ orderBy: { id: "asc" } }),
+        db.albumPhoto.count(),
+      ]);
+    const before = await library();
+    const { albums, assets } = immich.state;
+    // A photo added, one taken out, an album renamed, and another gone.
+    immich.state.albums = [{ id: CAMPING, name: "Renamed" }];
+    put({ id: "added", albumIds: [CAMPING] }, { id: "heic", albumIds: [] });
+    immich.state.lacks = ["asset.view"];
+    expect(await sync()).toEqual({ outcome: "failed", added: 0, left: 0 });
+    expect(await library()).toEqual(before);
     expect(await db.immichServer.findFirstOrThrow()).toMatchObject({
       failures: 1,
-      errorCode: "immich_unreachable",
+      errorCode: "immich_unauthorized",
     });
-    expect(await sync()).toMatchObject({ outcome: "synced", added: 1 });
-    expect(await photoOf("later")).toMatchObject({ status: "ready" });
+    Object.assign(immich.state, { albums, assets, lacks: [] });
+    expect(await sync()).toMatchObject({ outcome: "synced", added: 0, left: 0 });
+  });
+
+  it("PHO-1: one photo Immich has lost the file of doesn't fail the sync", async () => {
+    immich.state.fail = { path: "/assets/heic/", status: 500 };
+    immich.state.requests.length = 0;
+    // The check starts at a photo picked by chance: from every place in the library, the lost one comes first once.
+    const chance = vi.spyOn(Math, "random");
+    for (let tenth = 0; tenth < 10; tenth += 1) {
+      chance.mockReturnValueOnce(tenth / 10);
+      expect(await sync()).toMatchObject({ outcome: "synced" });
+    }
+    chance.mockRestore();
+    const asked = immich.state.requests.map(({ path }) => path.split("/")[2] ?? "");
+    expect(asked).toContain("heic");
+    immich.state.fail = null;
   });
 
   it("PHO-1, OPS-3: an unreachable server backs off and shows its error, and removes nothing", async () => {
     const live = await db.photo.count({ where: { source: "immich", deletedAt: null } });
     put({ id: "heic", albumIds: [] });
     immich.state.fail = { path: "/albums", status: 503 };
-    expect(await sync()).toEqual({
-      outcome: "failed",
-      added: 0,
-      left: 0,
-      remaining: 0,
-      enlarged: 0,
-      larger: 0,
-    });
+    expect(await sync()).toEqual({ outcome: "failed", added: 0, left: 0 });
     let server = await db.immichServer.findFirstOrThrow();
     expect(server).toMatchObject({ failures: 1, errorCode: "immich_unreachable" });
     expect(toInstant(server.nextSyncAt).equals(now.add({ minutes: 15 }))).toBe(true);
@@ -486,29 +407,23 @@ describe("syncImmich", () => {
 });
 
 describe("syncDueImmich", () => {
-  it("PHO-1: runs only when due, and a run past its budget leaves the rest to the next minute", async () => {
+  it("PHO-1: runs only when due", async () => {
     now = now.add({ minutes: 1 });
-    const options = { fetch: immich.fetch, secret: SECRET, heicThread, budgetMs: 0 };
+    const options = { fetch: immich.fetch, secret: SECRET };
     expect(await syncDueImmich(db, { ...options, now })).toBeNull();
-    put(
-      { id: "one", albumIds: [BEACH], original: fixture("png-plain.png") },
-      { id: "two", albumIds: [BEACH], original: fixture("webp-plain.webp") },
-    );
+    put({ id: "one", albumIds: [BEACH] });
     // Linking an album makes the sync due at once.
     await db.immichServer.updateMany({ data: { nextSyncAt: fromInstant(now) } });
-    expect(await syncDueImmich(db, { ...options, now })).toMatchObject({ added: 1, remaining: 1 });
-    expect(toInstant((await db.immichServer.findFirstOrThrow()).nextSyncAt).equals(now)).toBe(true);
-    now = now.add({ minutes: 1 });
-    expect(await syncDueImmich(db, { ...options, now })).toMatchObject({ added: 1, remaining: 0 });
+    expect(await syncDueImmich(db, { ...options, now })).toMatchObject({ added: 1 });
     expect(await syncDueImmich(db, { ...options, now: now.add({ minutes: 1 }) })).toBeNull();
-    expect((await photoOf("two"))?.albumIds).toEqual([beach]);
+    expect((await photoOf("one"))?.albumIds).toEqual([beach]);
   });
 
   // The bug this guards against (#688): Sync now or a newly chosen album, mid-run, made the sync due, and the next
-  // minute started a second run beside the first, downloading the same new photos twice.
+  // minute started a second run beside the first, adding the same new photos twice.
   it("PHO-1: starts no second sync while one is under way, and runs the one asked for once it ends", async () => {
     now = now.add({ minutes: 20 });
-    const options = { fetch: immich.fetch, secret: SECRET, heicThread };
+    const options = { fetch: immich.fetch, secret: SECRET };
     // A sync started a minute ago is under way, and Sync now has made the next one due.
     await db.immichServer.updateMany({
       data: {
@@ -543,15 +458,10 @@ describe("syncDueImmich", () => {
 });
 
 describe("changes in Immich", () => {
-  /** A file whose first bytes say JPEG but whose rest can't be read. */
-  const broken = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array.from({ length: 64 }, () => 7)]);
-
   it("PHO-1: a caption, a date, and a chosen album's name follow Immich", async () => {
     put({
       id: "follow",
       albumIds: [CAMPING],
-      original: fixture("png-plain.png"),
-      mimeType: "image/png",
       description: "Old words",
       fileCreatedAt: "2031-01-01T10:00:00.000Z",
     });
@@ -561,8 +471,6 @@ describe("changes in Immich", () => {
     put({
       id: "follow",
       albumIds: [CAMPING],
-      original: fixture("png-plain.png"),
-      mimeType: "image/png",
       description: "New words",
       fileCreatedAt: "2031-01-02T10:00:00.000Z",
     });
@@ -582,8 +490,6 @@ describe("changes in Immich", () => {
     put({
       id: "wordy",
       albumIds: [CAMPING],
-      original: fixture("png-plain.png"),
-      mimeType: "image/png",
       description: `${"a".repeat(499)}\u{1F332} and more`,
     });
     await sync();
@@ -593,198 +499,159 @@ describe("changes in Immich", () => {
     expect((await photoOf("wordy"))?.updatedAt).toEqual(first?.updatedAt);
   });
 
-  // Browsers and the service worker keep a media key's files for good, so a replaced file needs a new id.
-  it("PHO-2, PHO-4: a file replaced in Immich comes again under a new id and the old row leaves, unless hidden", async () => {
-    put({
-      id: "swap",
-      albumIds: [CAMPING],
-      original: fixture("png-plain.png"),
-      mimeType: "image/png",
-    });
+  // Devices keep a picture under its address for good, so a replaced file needs a new id. Immich changes the checksum at
+  // once and the preview later: shown in between, the old picture would be kept under the new address.
+  it("PHO-2: a file replaced in Immich comes under a new id, once Immich has made its new preview", async () => {
+    const swap = { id: "swap", albumIds: [CAMPING] };
+    put({ ...swap, thumbhash: "first" });
     await sync();
     const before = await photoOf("swap");
-    put({
-      id: "swap",
-      albumIds: [CAMPING],
-      original: fixture("webp-plain.webp"),
-      mimeType: "image/webp",
-      checksum: "sum-swap-2",
-    });
-    await sync();
-    const after = await photoOf("swap");
-    expect(after).toMatchObject({ status: "ready", hidden: false, sourceChecksum: "sum-swap-2" });
-    expect(after?.id).not.toBe(before?.id);
-    expect(after?.albumIds).toEqual([camping]);
-    const old = await db.photo.findUniqueOrThrow({ where: { id: before?.id ?? "" } });
-    expect(old.deletedAt).not.toBeNull();
-
-    // A hidden photo is never downloaded again, so a file replaced for it changes nothing (#1209).
-    await db.photo.update({ where: { id: after?.id ?? "" }, data: { hidden: true } });
-    const requests = imageRequests().length;
-    put({
-      id: "swap",
-      albumIds: [CAMPING],
-      original: fixture("png-plain.png"),
-      mimeType: "image/png",
-      checksum: "sum-swap-3",
-    });
-    await sync();
+    const second = { ...swap, checksum: "sum-swap-2", description: "Again" };
+    put({ ...second, thumbhash: "first", updatedAt: now.toString() });
+    expect(await sync()).toMatchObject({ added: 0, left: 0 });
+    // The old one goes on showing, with what Immich says of it now.
     expect(await photoOf("swap")).toMatchObject({
-      id: after?.id,
-      hidden: true,
-      sourceChecksum: "sum-swap-2",
+      id: before?.id,
+      caption: "Again",
+      sourceChecksum: "sum-swap",
     });
-    expect(imageRequests()).toHaveLength(requests);
-  });
+    expect(await minutesToNext()).toBeLessThanOrEqual(1);
 
-  it("PHO-2: a photo whose original couldn't be read is tried once more from Immich's preview, and only once", async () => {
-    put(
-      {
-        id: "mend",
-        albumIds: [CAMPING],
-        original: broken,
-        preview: fixture("jpeg-orientation-6.jpg"),
-      },
-      { id: "lost", albumIds: [CAMPING], original: broken, preview: broken },
-    );
-    await sync();
-    expect(await photoOf("mend")).toMatchObject({ status: "failed", error: "corrupt" });
-    await sync();
-    expect(await photoOf("mend")).toMatchObject({ status: "ready" });
-    expect(await photoOf("lost")).toMatchObject({ status: "failed", error: "preview_failed" });
-    const asked = imageRequests().length;
-    await sync();
-    expect(imageRequests().length).toBe(asked);
-  });
-});
-
-describe("larger displays", () => {
-  // #664: a 2600 × 1950 original is cut to 1920 px at first; a 2560 × 1440 display's report makes it 2560 px.
-  it("PHO-2: a photo cut to its size is made again, larger, under a new id once a larger display reports", async () => {
-    const original = new Uint8Array(
-      await sharp({
-        create: { width: 2600, height: 1950, channels: 3, background: { r: 200, g: 120, b: 40 } },
-      })
-        .jpeg()
-        .toBuffer(),
-    );
-    put(
-      { id: "dunes", albumIds: [CAMPING], original, description: "Dunes" },
-      {
-        id: "pebble",
-        albumIds: [CAMPING],
-        original: fixture("png-plain.png"),
-        mimeType: "image/png",
-      },
-    );
-    await sync();
-    const before = await photoOf("dunes");
-    expect(before).toMatchObject({ width: 1920, height: 1440, displaySize: 1920 });
-    expect(await photoOf("pebble")).toMatchObject({ width: 64, displaySize: 1920 });
-
-    // The display's report brings the next sync forward, which was 15 minutes off.
-    const member = await db.member.findFirstOrThrow();
-    const device = await db.device.create({
-      data: { name: "Hall", pairedAt: new Date(), pairedByMemberId: member.id },
-    });
-    const display = {
-      kind: "device",
-      deviceId: device.id,
-      permissions: DEFAULT_DISPLAY_PERMISSIONS,
-    } as const;
-    await db.immichServer.update({
-      where: { singleton: true },
-      data: { nextSyncAt: fromInstant(nowInstant().add({ minutes: 15 })) },
-    });
-    await reportScreen(db, display, { width: 2560, height: 1440 });
-    const due = await db.immichServer.findUniqueOrThrow({ where: { singleton: true } });
-    expect(toInstant(due.nextSyncAt).epochMilliseconds).toBeLessThanOrEqual(
-      nowInstant().epochMilliseconds,
-    );
-
-    // Only the photo cut to its size is downloaded again: the small one's original is smaller than either size.
-    const asked = imageRequests().length;
-    expect(await sync()).toMatchObject({ outcome: "synced", enlarged: 1, larger: 0 });
-    expect(
-      imageRequests()
-        .slice(asked)
-        .map((request) => request.path),
-    ).toEqual(["/assets/dunes/original"]);
-    const after = await photoOf("dunes");
+    put({ ...second, thumbhash: "second", updatedAt: now.toString() });
+    expect(await sync()).toMatchObject({ added: 0, left: 0 });
+    const after = await photoOf("swap");
     expect(after).toMatchObject({
-      width: 2560,
-      height: 1920,
-      displaySize: 2560,
-      caption: "Dunes",
-      hidden: false,
-      createdAt: before?.createdAt,
-      sortedAt: before?.sortedAt,
+      status: "ready",
+      storage: "immich",
+      sourceChecksum: "sum-swap-2",
+      sourceThumbhash: "second",
       albumIds: [camping],
     });
     expect(after?.id).not.toBe(before?.id);
     const old = await db.photo.findUniqueOrThrow({ where: { id: before?.id ?? "" } });
     expect(old.deletedAt).not.toBeNull();
-    expect(existsSync(resolvePhotoPath(old.displayKey))).toBe(false);
-    expect(existsSync(resolvePhotoPath(after?.displayKey ?? ""))).toBe(true);
 
-    // Nothing more at this size; and a sync backing off isn't brought forward by a still larger screen.
-    const settled = imageRequests().length;
-    expect(await sync()).toMatchObject({ enlarged: 0, larger: 0 });
-    expect(imageRequests().length).toBe(settled);
-    const later = fromInstant(nowInstant().add({ minutes: 30 }));
-    await db.immichServer.update({
-      where: { singleton: true },
-      data: { failures: 2, nextSyncAt: later },
-    });
-    await reportScreen(db, display, { width: 3840, height: 2160 });
-    const backingOff = await db.immichServer.findUniqueOrThrow({ where: { singleton: true } });
-    expect(backingOff.nextSyncAt).toEqual(later);
-    await db.immichServer.update({ where: { singleton: true }, data: { failures: 0 } });
+    // A new file that looks the same has the same hash, so a day later it's taken to be there.
+    const third = { ...swap, checksum: "sum-swap-3", thumbhash: "second" };
+    put({ ...third, updatedAt: now.subtract({ hours: 23 }).toString() });
+    await sync();
+    expect((await photoOf("swap"))?.id).toBe(after?.id);
+    now = now.add({ hours: 1 });
+    await sync();
+    expect(await photoOf("swap")).toMatchObject({ sourceChecksum: "sum-swap-3" });
+    expect((await photoOf("swap"))?.id).not.toBe(after?.id);
+  });
+
+  it("PHO-4: a file replaced for a hidden photo changes nothing, even as it's being hidden", async () => {
+    const id = (await photoOf("swap"))?.id ?? "";
+    put({ id: "swap", albumIds: [CAMPING], checksum: "sum-swap-4", thumbhash: "fourth" });
+    // Hidden by someone after the sync has read the photo and before it replaces it.
+    let syncing: ReturnType<typeof sync> | undefined;
+    await db.$transaction(
+      async (tx) => {
+        await tx.photo.update({ where: { id }, data: { hidden: true } });
+        syncing = sync();
+        await expect
+          .poll(async () => {
+            const [row] = await db.$queryRaw<{ waiting: bigint }[]>`
+              SELECT count(*) AS waiting FROM pg_locks
+              JOIN pg_stat_activity USING (pid) WHERE datname = current_database() AND NOT granted`;
+            return Number(row?.waiting);
+          })
+          .toBeGreaterThan(0);
+      },
+      { timeout: 15_000 },
+    );
+    expect(await syncing).toMatchObject({ outcome: "synced", added: 0, left: 0 });
+    await sync();
+    expect(
+      await db.photo.findMany({ where: { sourceRef: "swap", deletedAt: null } }),
+    ).toMatchObject([{ id, hidden: true, sourceChecksum: "sum-swap-3" }]);
+
+    // It leaves and comes back hidden, even if the clock was set back since the rows it replaced left.
+    inAlbums("swap");
+    await sync();
+    const earlier = fromInstant(now.subtract({ hours: 24 * 7 }));
+    await db.photo.update({ where: { id }, data: { deletedAt: earlier } });
+    inAlbums("swap", CAMPING);
+    await sync();
+    expect(
+      await db.photo.findMany({ where: { sourceRef: "swap", deletedAt: null } }),
+    ).toMatchObject([{ id, hidden: true }]);
   });
 });
 
-describe("files gone from the data directory", () => {
-  // #2056: a data directory that lost photos/ left every row saying ready, and nothing downloaded them again, so Home's
-  // photos card stayed blank.
-  it("PHO-1: a photo whose files are gone comes again as the same photo, and is reported", async () => {
-    // The larger screen reported above makes some photos larger first.
-    await sync();
-    vi.stubEnv("APP_TELEMETRY_URL", "http://reports.local");
-    await db.household.updateMany({ data: { reportsAnsweredAt: new Date() } });
-    const follow = await photoOf("follow");
-    const pebble = await photoOf("pebble");
-    const hidden = await photoOf("swap");
-    // One photo's whole directory, another's thumbnail alone, and a hidden one's, which is never fetched.
-    rmSync(dirname(resolvePhotoPath(follow?.displayKey ?? "")), { recursive: true });
-    rmSync(resolvePhotoPath(pebble?.thumbKey ?? ""));
-    rmSync(dirname(resolvePhotoPath(hidden?.displayKey ?? "")), { recursive: true });
-    const asked = imageRequests().length;
-    expect(await sync()).toMatchObject({ outcome: "synced", added: 2, left: 0, remaining: 0 });
-    expect(
-      imageRequests()
-        .slice(asked)
-        .map((request) => request.path)
-        .sort(),
-    ).toEqual(["/assets/follow/original", "/assets/pebble/original"]);
+describe("photos from before nothing was downloaded", () => {
+  it("PHO-2: keep their files, their size, and where they're kept, and follow Immich in the rest", async () => {
+    const stored = await storedHere("follow");
+    // One from before checksums were kept.
+    await db.photo.update({ where: { id: stored.id }, data: { sourceChecksum: null } });
+    put({ id: "follow", albumIds: [CAMPING], description: "Words", width: 4000, height: 3000 });
+    expect(await sync()).toMatchObject({ added: 0, left: 0 });
     expect(await photoOf("follow")).toMatchObject({
-      id: follow?.id,
-      status: "ready",
-      caption: "New words",
-      albumIds: [camping],
+      id: stored.id,
+      storage: "local",
+      caption: "Words",
+      width: 1920,
+      height: 1440,
+      displaySize: 1920,
+      bytes: 4,
+      sourceChecksum: "sum-follow",
+      sourceThumbhash: expect.any(String) as string,
     });
-    expect(await photoOf("pebble")).toMatchObject({ id: pebble?.id, status: "ready" });
-    for (const key of [follow?.displayKey, follow?.thumbKey, pebble?.thumbKey]) {
-      expect(existsSync(resolvePhotoPath(key ?? ""))).toBe(true);
-    }
-    expect(await db.reportOutbox.findMany()).toMatchObject([
-      { kind: "error", body: { report: { name: "MissingPhotoFiles", where: "sync-immich" } } },
-    ]);
-    vi.unstubAllEnvs();
+    expect(isStored(stored)).toBe(true);
 
-    // With the files back, nothing more is fetched.
-    const settled = imageRequests().length;
+    // Replaced in Immich, it's Immich's to show, and the old file's copy goes.
+    put({ id: "follow", albumIds: [CAMPING], checksum: "sum-follow-2", thumbhash: "another" });
+    await sync();
+    const after = await photoOf("follow");
+    expect(after).toMatchObject({ storage: "immich", sourceChecksum: "sum-follow-2" });
+    expect(after?.id).not.toBe(stored.id);
+    expect(isStored(stored)).toBe(false);
+  });
+
+  it("PHO-1: show from Immich when they had failed to download", async () => {
+    const { id } = (await photoOf("wordy")) ?? { id: "" };
+    await db.photo.update({
+      where: { id },
+      data: { storage: "local", status: "failed", error: "corrupt", width: null, height: null },
+    });
+    const wordy = { id: "wordy", albumIds: [CAMPING], width: 64, height: 48 };
+    put({ ...wordy, hasPreview: false });
     expect(await sync()).toMatchObject({ added: 0 });
-    expect(imageRequests()).toHaveLength(settled);
+    expect(await photoOf("wordy")).toMatchObject({ id, status: "failed" });
+    put(wordy);
+    expect(await sync()).toMatchObject({ added: 1 });
+    expect(await photoOf("wordy")).toMatchObject({
+      id,
+      status: "ready",
+      storage: "immich",
+      error: null,
+      width: 64,
+    });
+  });
+
+  // The version before made a replaced file's row at once and downloaded it after. One it left waiting has no checksum,
+  // and Immich may still have the old file's preview, which a device would keep under the new address for a year.
+  it("PHO-2: wait for the new preview when they were made for a replaced file and never downloaded", async () => {
+    const { id } = (await photoOf("wordy")) ?? { id: "" };
+    const waiting = { storage: "local", status: "failed", error: "waiting" } as const;
+    await db.photo.update({
+      where: { id },
+      data: { ...waiting, sourceChecksum: null, sourceThumbhash: null },
+    });
+    put({ id: "wordy", albumIds: [CAMPING], checksum: "sum-wordy-2", updatedAt: now.toString() });
+    expect(await sync()).toMatchObject({ added: 0, left: 0 });
+    expect(await photoOf("wordy")).toMatchObject({ id, ...waiting });
+    expect(await minutesToNext()).toBeLessThanOrEqual(1);
+    now = now.add({ hours: 24 });
+    expect(await sync()).toMatchObject({ added: 1 });
+    expect(await photoOf("wordy")).toMatchObject({
+      id,
+      status: "ready",
+      storage: "immich",
+      sourceChecksum: "sum-wordy-2",
+    });
   });
 });
 
@@ -799,22 +666,22 @@ describe("unlinkImmichAlbum", () => {
   // Home and in the screensaver, until a sync succeeded, which never came while Immich was down.
   it("PHO-1: takes out the album's photos no other album holds at once, while Immich is unreachable", async () => {
     immich.state.albums.push({ id: GARDEN, name: "Garden" });
-    put(...flowers.map((id) => ({ id, albumIds: [GARDEN], original: fixture("png-plain.png") })), {
+    put(...flowers.map((id) => ({ id, albumIds: [GARDEN] })), {
       id: "ivy",
       albumIds: [GARDEN, BEACH],
-      original: fixture("webp-plain.webp"),
     });
     const deps = { fetch: immich.fetch, secret: SECRET };
     garden = (await linkImmichAlbum(db, admin, GARDEN, deps)).albumId ?? "";
     expect(await sync()).toMatchObject({ outcome: "synced", added: 4 });
     for (const id of flowers) rows.set(id, (await photoOf(id))?.id ?? "");
+    await storedHere("rose");
 
     immich.state.fail = { path: "/", status: 503 };
     await unlinkImmichAlbum(db, admin, GARDEN);
     for (const id of rows.values()) {
       const row = await db.photo.findUniqueOrThrow({ where: { id } });
       expect(row.deletedAt).not.toBeNull();
-      expect(existsSync(resolvePhotoPath(row.displayKey))).toBe(false);
+      expect(isStored(row)).toBe(false);
     }
     // In the Beach album too: it stays.
     expect(await photoOf("ivy")).toMatchObject({ status: "ready", deletedAt: null });
@@ -830,26 +697,17 @@ describe("unlinkImmichAlbum", () => {
     immich.state.fail = null;
   });
 
-  // The bug this guards against (#1359): restored rows were marked as photos Immich couldn't send, which never count
-  // as remaining, so a run out of time left the rest of a large album to syncs 15 minutes apart.
-  it("PHO-1: an album chosen again has every photo queued for the next run, as the same photos", async () => {
+  it("PHO-1: an album chosen again has every photo back at the next sync, as the same photos", async () => {
     await linkImmichAlbum(db, admin, GARDEN, { fetch: immich.fetch, secret: SECRET });
-    expect(await sync({ budgetMs: 0 })).toMatchObject({
-      outcome: "synced",
-      added: 1,
-      remaining: 2,
-    });
-    expect(toInstant((await db.immichServer.findFirstOrThrow()).nextSyncAt).equals(now)).toBe(true);
-    expect(await sync({ budgetMs: 0 })).toMatchObject({ added: 1, remaining: 1 });
-    expect(await sync()).toMatchObject({ added: 1, remaining: 0 });
+    expect(await sync()).toMatchObject({ outcome: "synced", added: 3 });
     for (const [assetId, id] of rows) {
-      expect(await photoOf(assetId)).toMatchObject({ id, status: "ready", albumIds: [garden] });
+      expect(await photoOf(assetId)).toMatchObject({
+        id,
+        status: "ready",
+        storage: "immich",
+        albumIds: [garden],
+      });
     }
-    expect(
-      toInstant((await db.immichServer.findFirstOrThrow()).nextSyncAt).equals(
-        now.add({ minutes: 15 }),
-      ),
-    ).toBe(true);
   });
 });
 
@@ -858,15 +716,10 @@ describe("disconnectImmich", () => {
     expect(await db.photo.count({ where: { source: "immich", deletedAt: null } })).toBeGreaterThan(
       0,
     );
+    const stored = await storedHere("rose");
     await disconnectImmich(db, admin);
+    expect(isStored(stored)).toBe(false);
     expect(await db.photo.count({ where: { source: "immich", deletedAt: null } })).toBe(0);
-    expect(await sync()).toEqual({
-      outcome: "missing",
-      added: 0,
-      left: 0,
-      remaining: 0,
-      enlarged: 0,
-      larger: 0,
-    });
+    expect(await sync()).toEqual({ outcome: "missing", added: 0, left: 0 });
   });
 });

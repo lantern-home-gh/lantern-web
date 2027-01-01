@@ -24,7 +24,6 @@ import { fromInstant, toInstant } from "../db/dates";
 import { ForbiddenError, NotFoundError, ValidationFailedError } from "../errors";
 import type { Prisma } from "../generated/prisma/client";
 import { authorize } from "../permissions";
-import { displayRenditionSize, renditionSizeFor } from "../photos/display-size";
 import { getPlan } from "../plan";
 import type { Principal } from "../principal";
 
@@ -295,9 +294,8 @@ export async function updateDevice(
 
 /**
  * Records the calling display's screen size, which it reports each time it loads; the largest unrevoked display's
- * sizes the photo renditions (`displayRenditionSize`). A screen larger than any before brings the next Immich sync
- * forward, which makes the photos cut to the old size larger (#664), unless the sync is backing off after failures.
- * Not audited: it is the display describing itself, not anyone changing a setting.
+ * sizes the renditions of photos stored from then on (`displayRenditionSize`). Not audited: it is the display describing
+ * itself, not anyone changing a setting.
  *
  * @param db - The database client.
  * @param principal - Who reports: a display, elevated or not.
@@ -305,7 +303,7 @@ export async function updateDevice(
  * @throws ForbiddenError for anyone but a display.
  *
  * Side effects: updates `screen_width` and `screen_height` when they changed, with no notice, since no reader shows
- * them; for a larger size, sets `immich_server.next_sync_at` to now and publishes an `immich` notice.
+ * them.
  */
 export async function reportScreen(
   db: Db,
@@ -315,31 +313,18 @@ export async function reportScreen(
   if (principal.kind !== "device" && principal.kind !== "device-elevated") {
     throw new ForbiddenError("Only a display reports its screen.");
   }
-  const { deviceId } = principal;
-  await db.$transaction(async (tx) => {
-    const before = await displayRenditionSize(tx);
-    // Conditional, so a display that reloads on the same screen doesn't write each time. The CHECK sets both or
-    // neither, so a null width means nothing reported yet (spelled out, since SQL's `<>` never matches a null).
-    const { count } = await tx.device.updateMany({
-      where: {
-        id: deviceId,
-        OR: [
-          { screenWidth: null },
-          { screenWidth: { not: screen.width } },
-          { screenHeight: { not: screen.height } },
-        ],
-      },
-      data: { screenWidth: screen.width, screenHeight: screen.height },
-    });
-    const raised = renditionSizeFor([{ screenWidth: screen.width, screenHeight: screen.height }]);
-    if (count === 0 || raised <= before) return;
-    const now = fromInstant(nowInstant());
-    const moved = await tx.immichServer.updateMany({
-      where: { singleton: true, failures: 0, nextSyncAt: { gt: now } },
-      data: { nextSyncAt: now },
-    });
-    // Settings shows Syncing… while a sync is due.
-    if (moved.count > 0) await publishChange(tx, ["immich"]);
+  // Conditional, so a display that reloads on the same screen doesn't write each time. The CHECK sets both or neither,
+  // so a null width means nothing reported yet (spelled out, since SQL's `<>` never matches a null).
+  await db.device.updateMany({
+    where: {
+      id: principal.deviceId,
+      OR: [
+        { screenWidth: null },
+        { screenWidth: { not: screen.width } },
+        { screenHeight: { not: screen.height } },
+      ],
+    },
+    data: { screenWidth: screen.width, screenHeight: screen.height },
   });
 }
 

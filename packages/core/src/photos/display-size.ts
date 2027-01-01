@@ -35,9 +35,9 @@ export function renditionSizeFor(screens: Iterable<ReportedScreen>): number {
 }
 
 /**
- * The display rendition's size now: sized for the largest paired display that hasn't been revoked, read at the start
- * of each Immich sync. A photo cut to a smaller size is made again at this one by the sync (#664); Lantern doesn't
- * keep originals, so that downloads it again (docs/decisions/644-display-renditions.md).
+ * The display rendition's size now: sized for the largest paired display that hasn't been revoked. A photo already
+ * stored keeps the size it was made at, and Immich's own photos are sized by Immich
+ * (docs/decisions/2166-immich-list-only.md).
  *
  * @param db - The database client or a transaction.
  * @returns The square, in pixels, the next display rendition fits within.

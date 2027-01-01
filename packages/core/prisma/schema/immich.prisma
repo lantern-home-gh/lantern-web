@@ -25,10 +25,10 @@ model ImmichServer {
   failures        Int       @default(0)
   /// The last failure's code (IMMICH_ERROR_CODES in @app/shared), or null while the connection is healthy.
   errorCode       String?   @map("error_code") @db.VarChar(40)
-  // Short videos (PHO-7): whether the sync keeps the chosen albums' clips up to 30 seconds, off until an admin turns it
-  // on, since clips take far more disk than photos.
+  // Short videos (PHO-7): whether the sync lists the chosen albums' clips up to 30 seconds, off until an admin turns it
+  // on.
   videos          Boolean   @default(false)
-  // How many videos the last successful sync left out for being longer than 30 seconds or larger than 100 MB.
+  // How many videos the last successful sync left out for being longer than 30 seconds.
   skippedVideos   Int       @default(0) @map("skipped_videos")
   // Where approved uploads go (PHO-8): one of the chosen albums, which the sync then brings them back from; null until
   // an admin chooses, when an approval waits with `no_uploads_album`.

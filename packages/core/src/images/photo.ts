@@ -32,7 +32,7 @@ export interface RenderPhotoOptions {
  *
  * Side effects: a HEIC starts a worker thread for its decoding (see `decodeHeic`).
  *
- * @param bytes - The file as Immich gave it: the original, or its preview.
+ * @param bytes - The file as it was sent.
  * @param options - The HEIC thread, the household's zone, and the display rendition's size.
  * @returns The photo, read.
  * @throws UnreadableImageError: `unsupported` for anything but JPEG, PNG, GIF, WebP, AVIF, or HEIC (checked before

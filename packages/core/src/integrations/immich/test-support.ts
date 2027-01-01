@@ -17,22 +17,22 @@ export interface FakeAsset {
   readonly description?: string | null;
   readonly isTrashed?: boolean;
   readonly visibility?: "timeline" | "archive" | "hidden" | "locked";
-  /** The bytes its renditions and original answer with, unless the field for one says otherwise. */
+  /** The bytes its thumbnail and preview answer with, unless the field for one says otherwise. */
   readonly bytes?: Uint8Array;
   readonly thumbnail?: Uint8Array;
   readonly preview?: Uint8Array;
   /** False for a photo Immich hasn't made its preview and thumbnail of: no thumbhash, and a 404 for both. */
   readonly hasPreview?: boolean;
-  readonly original?: Uint8Array;
-  /** The original's type (`image/jpeg` by default), as the search reports it and the original is sent with. */
-  readonly mimeType?: string;
+  /** The hash of its preview, which changes as Immich makes another. */
+  readonly thumbhash?: string;
+  /** When Immich last changed it; years ahead of any test by default, and so long settled. */
+  readonly updatedAt?: string;
   /** The original's checksum; `sum-<id>` by default. */
   readonly checksum?: string;
   /**
-   * The original's size and dimensions, as Immich's EXIF reports them, and the turn that makes it upright (`"6"`);
-   * unreported by default. A server from 2.5 also gives the upright dimensions.
+   * The original's dimensions, as Immich's EXIF reports them, and the turn that makes it upright (`"6"`); unreported by
+   * default. A server from 2.5 also gives the upright dimensions.
    */
-  readonly fileSize?: number;
   readonly width?: number;
   readonly height?: number;
   readonly orientation?: string;
@@ -226,16 +226,11 @@ export function fakeImmich(initial: Partial<Omit<FakeImmichState, "requests">> =
       if (asset?.type !== "VIDEO") return notFound("asset.view");
       return file(asset.clip ?? FAKE_CLIP, "video/mp4");
     }
-    const image = /^\/assets\/([^/]+)\/(thumbnail|original)$/.exec(path);
+    const image = /^\/assets\/([^/]+)\/thumbnail$/.exec(path);
     if (image !== null && request.method === "GET") {
       const asset = state.assets.find((candidate) => candidate.id === image[1]);
-      // As Immich 3.3.5 answers: the preview through its access check, the original with a plain 404.
-      if (asset === undefined && image[2] === "thumbnail") return notFound("asset.view");
-      if (asset === undefined) return Response.json({ message: "Not Found" }, { status: 404 });
+      if (asset === undefined) return notFound("asset.view");
       const jpeg = new Uint8Array([0xff, 0xd8, 0xff]);
-      if (image[2] === "original") {
-        return file(asset.original ?? asset.bytes ?? jpeg, asset.mimeType ?? "image/jpeg");
-      }
       if (asset.hasPreview === false) {
         return Response.json({ message: "Asset media not found" }, { status: 404 });
       }
@@ -263,8 +258,7 @@ export function fakeImmich(initial: Partial<Omit<FakeImmichState, "requests">> =
 function permissionFor(path: string): string | null {
   if (path === "/albums") return "album.read";
   if (path === "/search/metadata") return "asset.read";
-  if (/^\/assets\/[^/]+\/(?:thumbnail|video\/playback)$/.test(path)) return "asset.view";
-  return /^\/assets\/[^/]+\/original$/.test(path) ? "asset.download" : null;
+  return /^\/assets\/[^/]+\/(?:thumbnail|video\/playback)$/.test(path) ? "asset.view" : null;
 }
 
 /**
@@ -359,7 +353,7 @@ async function closedBy(signal: AbortSignal): Promise<void> {
   });
 }
 
-/** The start of an MP4: a 24-byte `ftyp` box, which is all the sync checks of a clip. */
+/** The start of an MP4: a 24-byte `ftyp` box. */
 export const FAKE_CLIP = new Uint8Array([
   0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 0x69, 0x73, 0x6f, 0x6d,
   0x6d, 0x70, 0x34, 0x31,
@@ -402,17 +396,16 @@ function assetAnswer(asset: FakeAsset, version: FakeImmichState["version"]) {
     type: asset.type ?? "IMAGE",
     fileCreatedAt: asset.fileCreatedAt ?? "2031-02-14T09:30:00.000Z",
     checksum: asset.checksum ?? `sum-${asset.id}`,
-    originalMimeType: asset.mimeType ?? "image/jpeg",
-    updatedAt: UPDATED,
+    updatedAt: asset.updatedAt ?? UPDATED,
     isTrashed: asset.isTrashed ?? false,
     visibility: asset.visibility ?? "timeline",
-    thumbhash: asset.hasPreview === false ? null : "1QcSHQRnh493V4dIh4eXh1h4kJUI",
+    thumbhash:
+      asset.hasPreview === false ? null : (asset.thumbhash ?? "1QcSHQRnh493V4dIh4eXh1h4kJUI"),
     ...(version.major === 2 && version.minor < 5 ? {} : { width, height }),
     duration:
       asset.type === "VIDEO" ? (asset.duration === undefined ? 12_000 : asset.duration) : null,
     exifInfo: {
       description: asset.description ?? null,
-      fileSizeInByte: asset.fileSize ?? null,
       exifImageWidth: asset.width ?? null,
       exifImageHeight: asset.height ?? null,
       orientation: asset.orientation ?? null,

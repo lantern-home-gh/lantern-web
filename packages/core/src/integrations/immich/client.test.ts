@@ -1,9 +1,8 @@
 // client.test.ts: the Immich client against the fake: each call, both search forms, and each way a call fails.
 
 import { describe, expect, it } from "vitest";
-import { BodyTooLargeError } from "../../net/read-body";
 import { createImmichClient, durationMsOf, immichApiBase, type ImmichConnection } from "./client";
-import { FAKE_CLIP, fakeImmich, type FakeAsset } from "./test-support";
+import { fakeImmich, type FakeAsset } from "./test-support";
 
 const ALBUM = "0b6a3c8e-2f0d-4c1a-9a51-6f1e2d3c4b5a";
 const OTHER = "1c7b4d9f-3a1e-4d2b-8b62-7a2f3e4d5c6b";
@@ -95,11 +94,7 @@ describe("the Immich client", () => {
       ...assets(501).map((asset) => asset.id),
       "shelved",
     ]);
-    expect(found[0]).toMatchObject({
-      caption: "Lake",
-      checksum: "sum-asset-0000",
-      mimeType: "image/jpeg",
-    });
+    expect(found[0]).toMatchObject({ caption: "Lake", checksum: "sum-asset-0000" });
     expect(found[0]?.takenAt.toString()).toBe("2031-02-14T09:30:00Z");
     expect(found.at(-1)?.caption).toBeNull();
     const searches = immich.state.requests.filter((request) => request.path === "/search/metadata");
@@ -158,11 +153,25 @@ describe("the Immich client", () => {
   });
 
   // EXIF gives the file's own size, which for a phone held upright is on its side; the viewer draws by these.
-  it("PHO-4: gives a photo's size as it's seen, and whether Immich has made its preview", async () => {
+  it("PHO-4: gives a photo's size as it's seen, and the hash of the preview Immich has made", async () => {
     const immich = fakeImmich({
       assets: [
-        { id: "upright", albumIds: [ALBUM], width: 4032, height: 3024, orientation: "6" },
-        { id: "flat", albumIds: [ALBUM], width: 4032, height: 3024, orientation: "3" },
+        {
+          id: "upright",
+          albumIds: [ALBUM],
+          width: 4032,
+          height: 3024,
+          orientation: "6",
+          thumbhash: "uprights",
+        },
+        {
+          id: "flat",
+          albumIds: [ALBUM],
+          width: 4032,
+          height: 3024,
+          orientation: "3",
+          thumbhash: "flats",
+        },
         { id: "new", albumIds: [ALBUM], hasPreview: false },
       ],
     });
@@ -176,31 +185,13 @@ describe("the Immich client", () => {
         ALBUM,
       );
       expect(
-        found.map(({ id, width, height, hasPreview }) => ({ id, width, height, hasPreview })),
+        found.map(({ id, width, height, thumbhash }) => ({ id, width, height, thumbhash })),
       ).toEqual([
-        { id: "upright", width: 3024, height: 4032, hasPreview: true },
-        { id: "flat", width: 4032, height: 3024, hasPreview: true },
-        { id: "new", width: null, height: null, hasPreview: false },
+        { id: "upright", width: 3024, height: 4032, thumbhash: "uprights" },
+        { id: "flat", width: 4032, height: 3024, thumbhash: "flats" },
+        { id: "new", width: null, height: null, thumbhash: null },
       ]);
     }
-  });
-
-  it("PHO-1: fetches a photo's preview and original, and answers one Immich lost as not found", async () => {
-    const bytes = new Uint8Array([1, 2, 3]);
-    const immich = fakeImmich({
-      assets: [{ id: "pic", albumIds: [ALBUM], bytes, mimeType: "image/heic" }],
-    });
-    const client = createImmichClient(CONNECTION, { fetch: immich.fetch });
-    const preview = await client.image("pic", "preview");
-    expect([...preview.bytes]).toEqual([...bytes]);
-    expect(preview.contentType).toBe("image/jpeg");
-    expect((await client.image("pic", "original")).contentType).toBe("image/heic");
-    expect(immich.state.requests.map((request) => request.path)).toEqual([
-      "/assets/pic/thumbnail?size=preview",
-      "/assets/pic/original",
-    ]);
-    expect(await codeOf(client.image("gone", "preview"))).toBe("immich_not_found");
-    expect(await codeOf(client.image("gone", "original"))).toBe("immich_not_found");
   });
 
   // Each server's search takes one type, so videos are a second search, read after the photos.
@@ -226,18 +217,6 @@ describe("the Immich client", () => {
       .filter((request) => request.path === "/search/metadata")
       .map((request) => (request.body as { filter: { type: { eq: string } } }).filter.type.eq);
     expect(types).toEqual(["IMAGE", "IMAGE", "VIDEO"]);
-  });
-
-  it("PHO-7: fetches a video's playback encoding, and answers one Immich lost as not found", async () => {
-    const immich = fakeImmich({ assets: [{ id: "clip", albumIds: [ALBUM], type: "VIDEO" }] });
-    const client = createImmichClient(CONNECTION, { fetch: immich.fetch });
-    const clip = await client.clip("clip");
-    expect([...clip.bytes]).toEqual([...FAKE_CLIP]);
-    expect(clip.contentType).toBe("video/mp4");
-    expect(immich.state.requests.map((request) => request.path)).toEqual([
-      "/assets/clip/video/playback",
-    ]);
-    expect(await codeOf(client.clip("gone"))).toBe("immich_not_found");
   });
 
   it("PHO-8: says whether an asset is in the trash, and fails on an answer that doesn't say", async () => {
@@ -315,17 +294,9 @@ describe("the Immich client", () => {
     expect(await codeOf(answering(() => new Response("", { status: 400 })).albums())).toBe(
       "immich_bad_response",
     );
-    // Only a body over its limit says so, for the sync to tell a file too large from a passing bad answer.
-    const thrown = (call: Promise<unknown>) =>
-      call.then(
-        () => new Error("resolved"),
-        (error: unknown) => error as Error,
-      );
-    const huge = await thrown(answering(() => new Response("x".repeat(17 * 1024 * 1024))).albums());
-    expect(huge.cause).toBeInstanceOf(BodyTooLargeError);
-    const limited = await thrown(answering(() => new Response("", { status: 429 })).albums());
-    expect(limited).toMatchObject({ code: "immich_bad_response" });
-    expect(limited.cause).toBeUndefined();
+    expect(await codeOf(answering(() => new Response("", { status: 429 })).albums())).toBe(
+      "immich_bad_response",
+    );
   });
 
   // fetch keeps custom headers across a redirect, so following one to another host would hand it the key.
