@@ -155,8 +155,8 @@ describe("openPicture, from Immich", () => {
    */
   function openSynced(address: string) {
     const apiKeyEncrypted = encryptSecret(deriveKey(secret, "immich-api-key"), state.apiKey);
-    const findUnique = () => Promise.resolve({ address, apiKeyEncrypted });
-    const db = { immichServer: { findUnique } } as unknown as Db;
+    const findFirst = () => Promise.resolve({ address, apiKeyEncrypted });
+    const db = { immichServer: { findFirst } } as unknown as Db;
     const key = mediaKey("0190f3a0-1234-7abc-8def-0123456789ad", "display", "webp");
     return openPicture(db, row, key, { fetch, secret });
   }

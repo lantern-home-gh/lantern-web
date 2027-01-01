@@ -292,7 +292,7 @@ export async function runUploadApproval(
   try {
     const bytes = await readUploadFile(upload, deps.env);
     if (bytes === null) return await fail("file_missing");
-    const server = await db.immichServer.findUnique({
+    const server = await db.immichServer.findFirst({
       where: { singleton: true },
       select: { uploadsAlbum: { select: { immichAlbumId: true, deletedAt: true } } },
     });

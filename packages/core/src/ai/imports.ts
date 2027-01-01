@@ -214,7 +214,7 @@ export async function queueFileImport(
 ): Promise<AiImport> {
   const { bytes, kind } = await receiveImportFile(upload);
   if (kind.inputType === "image") {
-    const provider = await db.aiProvider.findUnique({
+    const provider = await db.aiProvider.findFirst({
       where: { singleton: true },
       select: { vision: true },
     });

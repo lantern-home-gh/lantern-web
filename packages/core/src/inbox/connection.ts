@@ -83,7 +83,7 @@ export async function getInboxConnection(
   principal: Principal,
 ): Promise<InboxConnectionView | null> {
   authorize(principal, "settings.manage");
-  const row = await db.inboxMailbox.findUnique({ where: { singleton: true }, select: VIEW_SELECT });
+  const row = await db.inboxMailbox.findFirst({ where: { singleton: true }, select: VIEW_SELECT });
   return row === null ? null : toView(row);
 }
 
@@ -101,7 +101,7 @@ export async function getInboxConnection(
  *   APP_SECRET_KEY, which the admin then enters again.
  */
 async function storedPassword(db: Db, key: Buffer, input: InboxConnect): Promise<string | null> {
-  const row = await db.inboxMailbox.findUnique({ where: { singleton: true } });
+  const row = await db.inboxMailbox.findFirst({ where: { singleton: true } });
   if (
     row?.host !== input.host ||
     row.port !== input.port ||
@@ -168,7 +168,7 @@ export async function connectInbox(
   };
   const start = { uidValidity: check.uidValidity, lastUid: BigInt(Math.max(check.uidNext - 1, 0)) };
   return db.$transaction(async (tx) => {
-    const before = await tx.inboxMailbox.findUnique({ where: { singleton: true } });
+    const before = await tx.inboxMailbox.findFirst({ where: { singleton: true } });
     const sameFolder =
       before?.host === mailbox.host &&
       before.username === mailbox.username &&
@@ -214,7 +214,7 @@ export async function connectInbox(
 export async function disconnectInbox(db: Db, principal: Principal): Promise<void> {
   authorize(principal, "settings.manage");
   await db.$transaction(async (tx) => {
-    const row = await tx.inboxMailbox.findUnique({
+    const row = await tx.inboxMailbox.findFirst({
       where: { singleton: true },
       select: { id: true },
     });

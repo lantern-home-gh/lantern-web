@@ -79,7 +79,7 @@ export async function allowedSenders(db: Db | Tx): Promise<Set<string>> {
       where: { active: true, user: { isNot: null } },
       select: { user: { select: { email: true } } },
     }),
-    db.inboxMailbox.findUnique({ where: { singleton: true }, select: { extraSenders: true } }),
+    db.inboxMailbox.findFirst({ where: { singleton: true }, select: { extraSenders: true } }),
   ]);
   const logins = members.flatMap(({ user }) => (user === null ? [] : [user.email]));
   return new Set([...logins, ...(mailbox?.extraSenders ?? [])].map((email) => email.toLowerCase()));
@@ -220,7 +220,7 @@ export async function processMessage(
       const calendars = calendarParts(mail);
       if (calendars.length === 0) {
         // With AI on, a message without an invite is read for what it holds (EML-3, AI-2); with AI off, only logged.
-        if ((await tx.aiProvider.findUnique({ where: { singleton: true } })) === null) {
+        if ((await tx.aiProvider.findFirst({ where: { singleton: true } })) === null) {
           return record(tx, message, "logged", []);
         }
         const text = [`Subject: ${message.subject}`, "", storable(mail.text ?? "")]

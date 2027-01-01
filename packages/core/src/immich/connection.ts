@@ -224,7 +224,7 @@ export async function getImmichConnection(
   principal: Principal,
 ): Promise<ImmichConnectionView | null> {
   authorize(principal, "settings.manage");
-  const row = await db.immichServer.findUnique({
+  const row = await db.immichServer.findFirst({
     where: { singleton: true },
     select: VIEW_SELECT,
   });
@@ -245,7 +245,7 @@ export async function getImmichConnection(
  *   APP_SECRET_KEY, which the admin then enters again.
  */
 async function storedKey(db: Db, key: Buffer, address: string): Promise<string | null> {
-  const row = await db.immichServer.findUnique({
+  const row = await db.immichServer.findFirst({
     where: { singleton: true },
     select: { address: true, apiKeyEncrypted: true },
   });
@@ -383,7 +383,7 @@ export async function storedImmichClient(
   db: Db | Tx,
   deps: ImmichDependencies = {},
 ): Promise<ImmichClient | null> {
-  const row = await db.immichServer.findUnique({
+  const row = await db.immichServer.findFirst({
     where: { singleton: true },
     select: { address: true, apiKeyEncrypted: true },
   });
@@ -413,7 +413,7 @@ export async function connectedClient(
   db: Db,
   deps: ImmichDependencies = {},
 ): Promise<ImmichClient | null> {
-  const row = await db.immichServer.findUnique({
+  const row = await db.immichServer.findFirst({
     where: { singleton: true },
     select: { address: true, apiKeyEncrypted: true },
   });

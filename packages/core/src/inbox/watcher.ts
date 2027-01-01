@@ -94,7 +94,7 @@ export async function checkMailboxOnce(
   session: MailSession,
   deps: ProcessDependencies = {},
 ): Promise<number> {
-  const row = await db.inboxMailbox.findUnique({ where: { singleton: true } });
+  const row = await db.inboxMailbox.findFirst({ where: { singleton: true } });
   if (row === null) return 0;
   const uidValidity = session.uidValidity();
   if (uidValidity !== row.uidValidity) {
@@ -161,7 +161,7 @@ export class InboxWatcher {
    */
   async poke(): Promise<void> {
     try {
-      const row = await this.#db.inboxMailbox.findUnique({ where: { singleton: true } });
+      const row = await this.#db.inboxMailbox.findFirst({ where: { singleton: true } });
       if (settingsKey(row) !== this.#key) this.#interrupt.abort();
     } catch {
       // Unsure whether anything changed: reconnecting is always safe.
@@ -180,7 +180,7 @@ export class InboxWatcher {
     while (!this.#stopped) {
       this.#interrupt = new AbortController();
       const row = await this.#db.inboxMailbox
-        .findUnique({ where: { singleton: true } })
+        .findFirst({ where: { singleton: true } })
         .catch((error: unknown) => {
           this.#logger.error({ err: error }, "The inbox watcher couldn't read the mailbox");
           return undefined;

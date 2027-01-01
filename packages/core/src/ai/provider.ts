@@ -83,7 +83,7 @@ function keyOf(deps: AiDependencies): Buffer {
  */
 export async function getAiProvider(db: Db, principal: Principal): Promise<AiProviderView | null> {
   authorize(principal, "settings.manage");
-  const row = await db.aiProvider.findUnique({ where: { singleton: true } });
+  const row = await db.aiProvider.findFirst({ where: { singleton: true } });
   return row === null ? null : toView(row);
 }
 
@@ -99,7 +99,7 @@ export async function getAiStatus(db: Db, principal: Principal): Promise<AiStatu
   authorize(principal, "records.read");
   // On a plan without AI (HOST-1) it reads as off, so every screen leaves AI out as it does with None.
   if (!planAllows("ai")) return { enabled: false, vision: false };
-  const row = await db.aiProvider.findUnique({
+  const row = await db.aiProvider.findFirst({
     where: { singleton: true },
     select: { vision: true },
   });
@@ -118,7 +118,7 @@ export async function getAiStatus(db: Db, principal: Principal): Promise<AiStatu
  * @returns The key, or null for none stored, another provider, or a key encrypted under another APP_SECRET_KEY.
  */
 async function storedKey(db: Db, key: Buffer, input: AiProviderBody): Promise<string | null> {
-  const row = await db.aiProvider.findUnique({ where: { singleton: true } });
+  const row = await db.aiProvider.findFirst({ where: { singleton: true } });
   if (row?.kind !== input.kind || row.apiKeyEncrypted === null) return null;
   if (
     input.kind === "openai" &&
@@ -218,7 +218,7 @@ export async function saveAiProvider(
 export async function removeAiProvider(db: Db, principal: Principal): Promise<void> {
   authorize(principal, "settings.manage");
   await db.$transaction(async (tx) => {
-    const row = await tx.aiProvider.findUnique({
+    const row = await tx.aiProvider.findFirst({
       where: { singleton: true },
       select: { id: true },
     });
@@ -248,7 +248,7 @@ export async function storedLlmClient(
 ): Promise<LlmClient | null> {
   // A plan without AI makes no client, as None does, so no job or rule check reaches a provider (HOST-1).
   if (!planAllows("ai")) return null;
-  const row = await db.aiProvider.findUnique({ where: { singleton: true } });
+  const row = await db.aiProvider.findFirst({ where: { singleton: true } });
   if (row === null) return null;
   let apiKey: string | null = null;
   if (row.apiKeyEncrypted !== null) {

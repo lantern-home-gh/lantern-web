@@ -54,7 +54,7 @@ export async function checkForDuplicates(
   deps: AiDependencies & { readonly full?: boolean } = {},
 ): Promise<DuplicateRun & { readonly split: number }> {
   const started = fromInstant(nowInstant());
-  const state = await db.duplicateCheck.findUnique({ where: { singleton: true } });
+  const state = await db.duplicateCheck.findFirst({ where: { singleton: true } });
   let onlyWith: string[] | undefined;
   if (deps.full !== true && state?.checkedAt != null) {
     const made = await db.product.findMany({

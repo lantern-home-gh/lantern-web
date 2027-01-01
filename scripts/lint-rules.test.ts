@@ -72,6 +72,11 @@ describe("lint rules", { timeout: 60_000 }, () => {
     expect(await lint("now-instant.ts")).toEqual([["no-restricted-syntax", 13]]);
   });
 
+  // Prisma joins findUnique calls made in the same moment into a query it refuses for a boolean key (#2196).
+  it("reports findUnique on a table of one row, but not findFirst or another key", async () => {
+    expect(await lint("one-row-read.ts")).toEqual([["no-restricted-syntax", 13]]);
+  });
+
   // A shared screen that pushed an app path would take a wall display to /app and on to /login (#222).
   it("reports appPath imported into a shared screen", async () => {
     expect(await lint("shared-screen/uses-app-path.ts")).toEqual([["no-restricted-imports", 3]]);

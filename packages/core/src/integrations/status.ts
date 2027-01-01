@@ -59,11 +59,11 @@ export async function getIntegrationsStatus(
     db.household.findFirst({ where: { singleton: true }, select: { settings: true } }),
     db.weatherForecast.findFirst({ where: { singleton: true } }),
     immichStatus(db),
-    db.inboxMailbox.findUnique({
+    db.inboxMailbox.findFirst({
       where: { singleton: true },
       select: { host: true, username: true, folder: true, lastCheckedAt: true, errorCode: true },
     }),
-    db.aiProvider.findUnique({
+    db.aiProvider.findFirst({
       where: { singleton: true },
       select: { kind: true, model: true, endpoint: true },
     }),
@@ -78,7 +78,7 @@ export async function getIntegrationsStatus(
         list: { select: { name: true } },
       },
     }),
-    db.duplicateCheck.findUnique({ where: { singleton: true } }),
+    db.duplicateCheck.findFirst({ where: { singleton: true } }),
     db.link.findMany({
       orderBy: { createdAt: "asc" },
       select: {
@@ -191,7 +191,7 @@ function hostOf(endpoint: string | null): string | null {
  */
 async function immichStatus(db: Db): Promise<IntegrationsStatus["immich"]> {
   const [server, albums] = await Promise.all([
-    db.immichServer.findUnique({
+    db.immichServer.findFirst({
       where: { singleton: true },
       select: { address: true, lastSyncedAt: true, nextSyncAt: true, errorCode: true },
     }),

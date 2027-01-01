@@ -124,7 +124,7 @@ interface Applied {
  */
 export async function syncImmich(db: Db, options: ImmichSyncOptions): Promise<ImmichSyncResult> {
   const now = options.now ?? nowInstant();
-  const server = await db.immichServer.findUnique({
+  const server = await db.immichServer.findFirst({
     where: { singleton: true },
     select: { failures: true, videos: true },
   });

@@ -152,6 +152,14 @@ export default defineConfig(
           message:
             "Use nowInstant() (from @app/shared) instead of Temporal.Now.instant(): it has nanoseconds on Bun, so an instant stored or sent with them differs from the same one read back.",
         },
+        // Prisma joins findUnique calls made in the same moment into one query with `in`, which it refuses for a boolean
+        // key, so all of them throw (#2196).
+        {
+          selector:
+            "CallExpression[callee.property.name=/^findUnique/] Property[key.name='singleton']",
+          message:
+            "Read a table of one row with findFirst: findUnique calls made in the same moment fail on a boolean key.",
+        },
         // Turbopack can't leave out what a named or default `z` doesn't use, so either brings every one of zod's
         // locales and its JSON-schema converters into the browser: 57 KiB of a display's first load (#478).
         {
